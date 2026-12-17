@@ -54,6 +54,77 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 public class TestSparkSchemaUtil {
+  private static final Schema VECTOR_SCHEMA =
+      new Schema(
+          optional(1, "int8_vec", Types.VectorType.of(Types.VectorType.ElementType.INT8, 2)),
+          optional(4, "int16_vec", Types.VectorType.of(Types.VectorType.ElementType.INT16, 2)),
+          optional(
+              2,
+              "nested",
+              Types.StructType.of(
+                  optional(
+                      3,
+                      "f16_vec",
+                      Types.VectorType.of(Types.VectorType.ElementType.FLOAT16, 4)))));
+
+  @Test
+  void convertRestoresVectorsFromArrays() {
+    StructType sparkType = SparkSchemaUtil.convert(VECTOR_SCHEMA);
+
+    assertThat(SparkSchemaUtil.convert(VECTOR_SCHEMA, sparkType).asStruct())
+        .isEqualTo(VECTOR_SCHEMA.asStruct());
+  }
+
+  @Test
+  void convertRejectsArraysWithMismatchedElementType() {
+    StructType sparkType =
+        new StructType().add("int8_vec", DataTypes.createArrayType(DataTypes.StringType, false));
+
+    assertThatThrownBy(() -> SparkSchemaUtil.convert(VECTOR_SCHEMA, sparkType))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("Cannot write array<string> to vector(int8, 2) column int8_vec");
+  }
+
+  @Test
+  void convertRejectsIntArrayForInt8Vector() {
+    StructType sparkType =
+        new StructType().add("int8_vec", DataTypes.createArrayType(DataTypes.IntegerType, false));
+
+    assertThatThrownBy(() -> SparkSchemaUtil.convert(VECTOR_SCHEMA, sparkType))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("Cannot write array<int> to vector(int8, 2) column int8_vec");
+  }
+
+  @Test
+  void convertRejectsIntArrayForInt16Vector() {
+    StructType sparkType =
+        new StructType().add("int16_vec", DataTypes.createArrayType(DataTypes.IntegerType, false));
+
+    assertThatThrownBy(() -> SparkSchemaUtil.convert(VECTOR_SCHEMA, sparkType))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("Cannot write array<int> to vector(int16, 2) column int16_vec");
+  }
+
+  @Test
+  void convertRejectsTinyintArrayForInt16Vector() {
+    StructType sparkType =
+        new StructType().add("int16_vec", DataTypes.createArrayType(DataTypes.ByteType, false));
+
+    assertThatThrownBy(() -> SparkSchemaUtil.convert(VECTOR_SCHEMA, sparkType))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("Cannot write array<tinyint> to vector(int16, 2) column int16_vec");
+  }
+
+  @Test
+  void convertRejectsSmallintArrayForInt8Vector() {
+    StructType sparkType =
+        new StructType().add("int8_vec", DataTypes.createArrayType(DataTypes.ShortType, false));
+
+    assertThatThrownBy(() -> SparkSchemaUtil.convert(VECTOR_SCHEMA, sparkType))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("Cannot write array<smallint> to vector(int8, 2) column int8_vec");
+  }
+
   private static final Schema TEST_SCHEMA =
       new Schema(
           optional(1, "id", Types.IntegerType.get()), optional(2, "data", Types.StringType.get()));

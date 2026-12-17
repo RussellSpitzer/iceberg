@@ -181,6 +181,10 @@ class SparkBatch implements Batch {
       return false;
     }
 
+    if (type.typeId() == Type.TypeID.VECTOR) {
+      return false;
+    }
+
     if (type.isStructType()) {
       return supportsParquetBatchReads(type.asStructType());
     }
