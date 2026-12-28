@@ -87,9 +87,18 @@ newest version is still wrong, so a fix shows up as a changed result.
 | Table replacement next to another writer | `concurrent-replace` | #16942 | |
 | MERGE, parameters, views, DataFrames | `common-usage` | #17288 (since 4.0) | #14585, #16451, #16625, #15741 |
 | MERGE that Spark plans as an append | `concurrent-merge` | #12653 | |
+| Limits of types, statistics, files of other writers | `value-boundaries` | #9767, #13105, #18111, #12915, #17027, #9713, #19753, #18173, #19318, #13703 | #9831, #9898, #10225, #10258, #11085 (since 4.2), #11650, #12441, #13077 (since 4.2), #13328, #13485, #14046, #14430, #16341, #16502, #17301, #17439, #17561, #17632, #17655, #18292, #18543, #18988 |
+| Compaction, table copies, statistics, imports | `maintenance-problems` | #14056, #10017, #19142, #18937, #12168, #12823, #11105, #10742, #9784, #14123 | #6257, #10022, #11014, #11147, #11438, #12076, #12529, #12586, #13207, #13634, #13667, #13671, #14091, #14162, #14619, #14667, #14814, #15332, #16662, #16971, #17203, #17498 |
+| Streams after maintenance | `streaming-recovery` | #19484, #18000 | #7226, #10117, #10156, #12444, #17001, #18068 |
+| Names, properties, catalogs, nested schema changes | `names-and-properties` | #13807, #16238, #12223, #11762 | #8849, #9869, #9893, #10115, #10274, #10279, #10550, #10758, #11090, #11162, #11435, #11524, #11701, #11777, #11872, #11950, #12442, #12738, #13115, #13388, #14043, #14175, #14655, #14743, #15236, #15273, #15307, #15427, #18256 |
+| Row-level commands, equality deletes, changelogs | `row-level-problems` | #15826, #18618, #18619, #19333 | #7851, #9791, #9827, #10108, #10247, #10357, #10619, #11341, #11709, #11922, #11953, #12467, #12558, #12661, #13092 (since 4.1), #13287, #14239, #15039, #19556 |
 
 Not covered: #18004 is a race inside one scan that a case cannot trigger reliably, #19410 depends on the
 order in which manifests are read, and #17042 needs a file that was added twice.
+#17202, #13651 and #19653 need commits that overlap in the middle of a maintenance action or a table
+replacement, #19694 needs a REST catalog and an incremental copy, #15296 a view with several SQL
+dialects, #18479 and #17749 nanosecond timestamps, which Spark cannot read or write, and #18155 is
+only visible in the view metadata.
 
 # What is left out
 

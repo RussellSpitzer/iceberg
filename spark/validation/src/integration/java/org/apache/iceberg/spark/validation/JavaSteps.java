@@ -32,6 +32,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.apache.iceberg.HasTableOperations;
 import org.apache.iceberg.Table;
+import org.apache.iceberg.UpdateSchema;
 import org.apache.iceberg.expressions.Expressions;
 import org.apache.iceberg.relocated.com.google.common.collect.Lists;
 import org.apache.iceberg.relocated.com.google.common.collect.Maps;
@@ -188,14 +189,21 @@ class JavaSteps {
     }
   }
 
-  /** Adds a column with a default, which Spark SQL does not support in every version. */
+  /** Adds a column with a type or a default that Spark SQL does not support in every version. */
   private static void addColumn(Table table, Map<String, String> options) {
-    Type type = Types.fromPrimitiveString(options.get("type"));
-    Object value = Conversions.fromPartitionString(type, options.get("default"));
-    table
-        .updateSchema()
-        .addColumn(options.get("name"), type, null, Expressions.lit(value))
-        .commit();
+    String name = options.get("type");
+    if (options.containsKey("precision")) {
+      name = String.format("%s(%s, %s)", name, options.get("precision"), options.get("scale"));
+    }
+
+    Type type = Types.fromPrimitiveString(name);
+    UpdateSchema update = table.updateSchema();
+    if (options.containsKey("default")) {
+      Object value = Conversions.fromPartitionString(type, options.get("default"));
+      update.addColumn(options.get("name"), type, null, Expressions.lit(value)).commit();
+    } else {
+      update.addColumn(options.get("name"), type).commit();
+    }
   }
 
   private static void deleteFile(Path file) throws IOException {

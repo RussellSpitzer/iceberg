@@ -38,40 +38,56 @@ import org.apache.iceberg.mapping.MappingUtil;
 import org.apache.iceberg.mapping.NameMappingParser;
 import org.apache.iceberg.parquet.Parquet;
 import org.apache.iceberg.types.Conversions;
+import org.apache.iceberg.types.Type;
 import org.apache.iceberg.types.Types;
 
 /** Writes files that Spark can read but not write, like other engines do. */
 class ForeignFiles {
   private ForeignFiles() {}
 
-  /** Deletes the rows of an unpartitioned table where a column has a value. */
+  /**
+   * Deletes the rows of an unpartitioned table where columns have a value. Several columns and
+   * their values are separated by {@code |}, several keys by {@code &}.
+   */
   static void deleteWhereEqual(Table table, Map<String, String> options) throws IOException {
-    String column = options.get("column");
-    Schema deleteSchema = table.schema().select(column);
-    Types.NestedField field = deleteSchema.findField(column);
+    List<String> columns = List.of(options.get("column").split("\\|"));
+    Schema deleteSchema = table.schema().select(columns);
     OutputFile file = newFile(table, "delete-" + options.get("name") + ".parquet");
     EqualityDeleteWriter<Record> writer =
         Parquet.writeDeletes(file)
             .forTable(table)
             .rowSchema(deleteSchema)
             .createWriterFunc(GenericParquetWriter::create)
-            .equalityFieldIds(field.fieldId())
+            .equalityFieldIds(
+                columns.stream().mapToInt(name -> deleteSchema.findField(name).fieldId()).toArray())
             .buildEqualityWriter();
     try (writer) {
-      Object value = Conversions.fromPartitionString(field.type(), options.get("value"));
-      GenericRecord row = GenericRecord.create(deleteSchema);
-      if (column.contains(".")) {
-        Record struct = GenericRecord.create(deleteSchema.columns().get(0).type().asStructType());
-        struct.set(0, value);
-        row.set(0, struct);
-      } else {
-        row.set(0, value);
-      }
+      for (String key : options.getOrDefault("value", "").split("&")) {
+        String[] values = key.isEmpty() ? new String[0] : key.split("\\|");
+        GenericRecord row = GenericRecord.create(deleteSchema);
+        for (int pos = 0; pos < columns.size(); pos += 1) {
+          set(row, columns.get(pos), pos < values.length ? values[pos] : null);
+        }
 
-      writer.write(row);
+        writer.write(row);
+      }
     }
 
     table.newRowDelta().addDeletes(writer.toDeleteFile()).commit();
+  }
+
+  private static void set(GenericRecord row, String column, String text) {
+    Types.StructType struct = row.struct();
+    Type type = new Schema(struct.fields()).findType(column);
+    Object value = Conversions.fromPartitionString(type, text);
+    if (column.contains(".")) {
+      String[] path = column.split("\\.");
+      Record nested = GenericRecord.create(struct.fieldType(path[0]).asStructType());
+      nested.setField(path[1], value);
+      row.setField(path[0], nested);
+    } else {
+      row.setField(column, value);
+    }
   }
 
   /** Appends an Avro file whose first column is an enum with the values A, B and null. */
