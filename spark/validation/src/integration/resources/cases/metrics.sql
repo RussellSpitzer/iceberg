@@ -1,0 +1,577 @@
+-- Metrics that Iceberg reports to the Spark UI and in snapshot summaries
+CREATE TABLE t (id INT, data STRING) USING iceberg PARTITIONED BY (data) TBLPROPERTIES ('format-version' = '2');
+JAVA metrics t AS INSERT INTO t VALUES (1, 'a'), (2, 'a'), (3, 'b'), (4, 'c');
+--> 0 other metrics are 0
+--> since 4.0: Spark lets writes report metrics, and Iceberg reports what it committed
+--> 15 other metrics are 0
+--> write.addedDataFiles=3
+--> write.addedRecords=4
+--> write.totalDataFiles=3
+--> write.totalRecords=4
+--> since 4.2: Spark counts the rows of each write
+--> 15 other metrics are 0
+--> write.addedDataFiles=3
+--> write.addedRecords=4
+--> write.numOutputRows=4
+--> write.totalDataFiles=3
+--> write.totalRecords=4
+JAVA metrics t AS SELECT * FROM t;
+--> 11 other metrics are 0
+--> scan.numOutputRows=4
+--> scan.numSplits=3
+--> scan.resultDataFiles=3
+--> scan.scannedDataManifests=1
+--> scan.totalDataManifest=1
+--> since 4.1: The Iceberg 4.1 module reports the scan duration
+--> 11 other metrics are 0
+--> scan.numOutputRows=4
+--> scan.numSplits=3
+--> scan.resultDataFiles=3
+--> scan.scanDuration is set
+--> scan.scannedDataManifests=1
+--> scan.totalDataManifest=1
+JAVA metrics t AS SELECT * FROM t WHERE data = 'a';
+--> 10 other metrics are 0
+--> scan.numOutputRows=2
+--> scan.numSplits=1
+--> scan.resultDataFiles=1
+--> scan.scannedDataManifests=1
+--> scan.skippedDataFiles=2
+--> scan.totalDataManifest=1
+--> since 4.1: The Iceberg 4.1 module reports the scan duration
+--> 10 other metrics are 0
+--> scan.numOutputRows=2
+--> scan.numSplits=1
+--> scan.resultDataFiles=1
+--> scan.scanDuration is set
+--> scan.scannedDataManifests=1
+--> scan.skippedDataFiles=2
+--> scan.totalDataManifest=1
+JAVA metrics t AS SELECT * FROM t WHERE data = 'missing';
+--> 14 other metrics are 0
+--> scan.skippedDataManifests=1
+--> scan.totalDataManifest=1
+JAVA metrics t AS SELECT * FROM t WHERE data IN (SELECT max(data) FROM t);
+--> 11 other metrics are 0
+--> scan.numOutputRows=8
+--> scan.numSplits=6
+--> scan.resultDataFiles=6
+--> scan.scannedDataManifests=2
+--> scan.totalDataManifest=2
+--> since 4.1: The Iceberg 4.1 module reports the scan duration
+--> 11 other metrics are 0
+--> scan.numOutputRows=8
+--> scan.numSplits=6
+--> scan.resultDataFiles=6
+--> scan.scanDuration is set
+--> scan.scannedDataManifests=2
+--> scan.totalDataManifest=2
+JAVA metrics t AS UPDATE t SET id = 20 WHERE id = 2;
+--> 10 other metrics are 0
+--> scan.numOutputRows=2
+--> scan.numSplits=1
+--> scan.resultDataFiles=1
+--> scan.scannedDataManifests=1
+--> scan.skippedDataFiles=2
+--> scan.totalDataManifest=1
+--> since 4.0: Spark lets writes report metrics, and Iceberg reports what it committed
+--> 23 other metrics are 0
+--> scan.numOutputRows=2
+--> scan.numSplits=1
+--> scan.resultDataFiles=1
+--> scan.scannedDataManifests=1
+--> scan.skippedDataFiles=2
+--> scan.totalDataManifest=1
+--> write.addedDataFiles=1
+--> write.addedRecords=2
+--> write.removedDataFiles=1
+--> write.removedRecords=2
+--> write.totalDataFiles=3
+--> write.totalRecords=4
+--> since 4.1: The Iceberg 4.1 module reports the scan duration
+--> 23 other metrics are 0
+--> scan.numOutputRows=2
+--> scan.numSplits=1
+--> scan.resultDataFiles=1
+--> scan.scanDuration is set
+--> scan.scannedDataManifests=1
+--> scan.skippedDataFiles=2
+--> scan.totalDataManifest=1
+--> write.addedDataFiles=1
+--> write.addedRecords=2
+--> write.removedDataFiles=1
+--> write.removedRecords=2
+--> write.totalDataFiles=3
+--> write.totalRecords=4
+--> since 4.2: Spark counts the rows of each write
+--> 23 other metrics are 0
+--> scan.numOutputRows=2
+--> scan.numSplits=1
+--> scan.resultDataFiles=1
+--> scan.scanDuration is set
+--> scan.scannedDataManifests=1
+--> scan.skippedDataFiles=2
+--> scan.totalDataManifest=1
+--> write.addedDataFiles=1
+--> write.addedRecords=2
+--> write.numCopiedRows=1
+--> write.numOutputRows=2
+--> write.numUpdatedRows=1
+--> write.removedDataFiles=1
+--> write.removedRecords=2
+--> write.totalDataFiles=3
+--> write.totalRecords=4
+JAVA metrics t AS DELETE FROM t WHERE id = 1;
+--> 10 other metrics are 0
+--> scan.numOutputRows=2
+--> scan.numSplits=1
+--> scan.resultDataFiles=1
+--> scan.scannedDataManifests=2
+--> scan.skippedDataFiles=2
+--> scan.totalDataManifest=2
+--> since 4.0: Spark lets writes report metrics, and Iceberg reports what it committed
+--> 23 other metrics are 0
+--> scan.numOutputRows=2
+--> scan.numSplits=1
+--> scan.resultDataFiles=1
+--> scan.scannedDataManifests=2
+--> scan.skippedDataFiles=2
+--> scan.totalDataManifest=2
+--> write.addedDataFiles=1
+--> write.addedRecords=1
+--> write.removedDataFiles=1
+--> write.removedRecords=2
+--> write.totalDataFiles=3
+--> write.totalRecords=3
+--> since 4.1: The Iceberg 4.1 module reports the scan duration
+--> 23 other metrics are 0
+--> scan.numOutputRows=2
+--> scan.numSplits=1
+--> scan.resultDataFiles=1
+--> scan.scanDuration is set
+--> scan.scannedDataManifests=2
+--> scan.skippedDataFiles=2
+--> scan.totalDataManifest=2
+--> write.addedDataFiles=1
+--> write.addedRecords=1
+--> write.removedDataFiles=1
+--> write.removedRecords=2
+--> write.totalDataFiles=3
+--> write.totalRecords=3
+--> since 4.2: Spark counts the rows of each write
+--> 23 other metrics are 0
+--> scan.numOutputRows=2
+--> scan.numSplits=1
+--> scan.resultDataFiles=1
+--> scan.scanDuration is set
+--> scan.scannedDataManifests=2
+--> scan.skippedDataFiles=2
+--> scan.totalDataManifest=2
+--> write.addedDataFiles=1
+--> write.addedRecords=1
+--> write.numCopiedRows=1
+--> write.numDeletedRows=1
+--> write.numOutputRows=1
+--> write.removedDataFiles=1
+--> write.removedRecords=2
+--> write.totalDataFiles=3
+--> write.totalRecords=3
+JAVA metrics t AS MERGE INTO t USING (SELECT explode(array(3, 5, 6)) AS id, 'b' AS data) s ON t.id = s.id WHEN MATCHED THEN UPDATE SET id = 30 WHEN NOT MATCHED THEN INSERT * WHEN NOT MATCHED BY SOURCE AND t.id = 4 THEN DELETE;
+--> 10 other metrics are 0
+--> scan.numOutputRows=3
+--> scan.numSplits=3
+--> scan.resultDataFiles=3
+--> scan.scannedDataManifests=2
+--> scan.skippedDataManifests=1
+--> scan.totalDataManifest=3
+--> since 4.0: Spark lets writes report metrics, and Iceberg reports what it committed
+--> 23 other metrics are 0
+--> scan.numOutputRows=3
+--> scan.numSplits=3
+--> scan.resultDataFiles=3
+--> scan.scannedDataManifests=2
+--> scan.skippedDataManifests=1
+--> scan.totalDataManifest=3
+--> write.addedDataFiles=2
+--> write.addedRecords=4
+--> write.removedDataFiles=3
+--> write.removedRecords=3
+--> write.totalDataFiles=2
+--> write.totalRecords=4
+--> since 4.1: The Iceberg 4.1 module reports the scan duration
+--> 23 other metrics are 0
+--> scan.numOutputRows=3
+--> scan.numSplits=3
+--> scan.resultDataFiles=3
+--> scan.scanDuration is set
+--> scan.scannedDataManifests=2
+--> scan.skippedDataManifests=1
+--> scan.totalDataManifest=3
+--> write.addedDataFiles=2
+--> write.addedRecords=4
+--> write.removedDataFiles=3
+--> write.removedRecords=3
+--> write.totalDataFiles=2
+--> write.totalRecords=4
+--> since 4.2: Spark counts the rows of each write
+--> 23 other metrics are 0
+--> scan.numOutputRows=3
+--> scan.numSplits=3
+--> scan.resultDataFiles=3
+--> scan.scanDuration is set
+--> scan.scannedDataManifests=2
+--> scan.skippedDataManifests=1
+--> scan.totalDataManifest=3
+--> write.addedDataFiles=2
+--> write.addedRecords=4
+--> write.numOutputRows=4
+--> write.removedDataFiles=3
+--> write.removedRecords=3
+--> write.totalDataFiles=2
+--> write.totalRecords=4
+JAVA metrics t AS MERGE INTO t USING (SELECT 7 AS id, 'b' AS data) s ON t.id = s.id WHEN NOT MATCHED THEN INSERT *;
+--> 0 other metrics are 0
+--> since 4.0: Spark lets writes report metrics, and Iceberg reports what it committed
+--> 15 other metrics are 0
+--> write.addedDataFiles=1
+--> write.addedRecords=1
+--> write.totalDataFiles=3
+--> write.totalRecords=5
+--> since 4.2: Spark counts the rows of each write
+--> 15 other metrics are 0
+--> write.addedDataFiles=1
+--> write.addedRecords=1
+--> write.numOutputRows=1
+--> write.totalDataFiles=3
+--> write.totalRecords=5
+JAVA metrics t AS INSERT OVERWRITE t VALUES (8, 'd');
+--> 0 other metrics are 0
+--> since 4.0: Spark lets writes report metrics, and Iceberg reports what it committed
+--> 13 other metrics are 0
+--> write.addedDataFiles=1
+--> write.addedRecords=1
+--> write.removedDataFiles=3
+--> write.removedRecords=5
+--> write.totalDataFiles=1
+--> write.totalRecords=1
+--> since 4.2: Spark counts the rows of each write
+--> 13 other metrics are 0
+--> write.addedDataFiles=1
+--> write.addedRecords=1
+--> write.numOutputRows=1
+--> write.removedDataFiles=3
+--> write.removedRecords=5
+--> write.totalDataFiles=1
+--> write.totalRecords=1
+ALTER TABLE t SET TBLPROPERTIES ('write.delete.mode' = 'merge-on-read', 'write.update.mode' = 'merge-on-read', 'write.merge.mode' = 'merge-on-read');
+INSERT INTO t SELECT id, 'e' FROM range(10, 20);
+JAVA metrics t AS UPDATE t SET data = 'f' WHERE id = 10;
+--> 10 other metrics are 0
+--> scan.numOutputRows=10
+--> scan.numSplits=1
+--> scan.resultDataFiles=1
+--> scan.scannedDataManifests=2
+--> scan.skippedDataFiles=1
+--> scan.totalDataManifest=2
+--> since 4.0: Spark lets writes report metrics, and Iceberg reports what it committed
+--> 20 other metrics are 0
+--> scan.numOutputRows=10
+--> scan.numSplits=1
+--> scan.resultDataFiles=1
+--> scan.scannedDataManifests=2
+--> scan.skippedDataFiles=1
+--> scan.totalDataManifest=2
+--> write.addedDataFiles=1
+--> write.addedDeleteFiles=1
+--> write.addedPositionalDeleteFiles=1
+--> write.addedPositionalDeletes=1
+--> write.addedRecords=1
+--> write.totalDataFiles=3
+--> write.totalDeleteFiles=1
+--> write.totalPositionalDeletes=1
+--> write.totalRecords=12
+--> since 4.1: The Iceberg 4.1 module reports the scan duration
+--> 20 other metrics are 0
+--> scan.numOutputRows=10
+--> scan.numSplits=1
+--> scan.resultDataFiles=1
+--> scan.scanDuration is set
+--> scan.scannedDataManifests=2
+--> scan.skippedDataFiles=1
+--> scan.totalDataManifest=2
+--> write.addedDataFiles=1
+--> write.addedDeleteFiles=1
+--> write.addedPositionalDeleteFiles=1
+--> write.addedPositionalDeletes=1
+--> write.addedRecords=1
+--> write.totalDataFiles=3
+--> write.totalDeleteFiles=1
+--> write.totalPositionalDeletes=1
+--> write.totalRecords=12
+--> since 4.2: Spark counts the rows of each write
+--> 21 other metrics are 0
+--> scan.numOutputRows=10
+--> scan.numSplits=1
+--> scan.resultDataFiles=1
+--> scan.scanDuration is set
+--> scan.scannedDataManifests=2
+--> scan.skippedDataFiles=1
+--> scan.totalDataManifest=2
+--> write.addedDataFiles=1
+--> write.addedDeleteFiles=1
+--> write.addedPositionalDeleteFiles=1
+--> write.addedPositionalDeletes=1
+--> write.addedRecords=1
+--> write.numOutputRows=2
+--> write.numUpdatedRows=1
+--> write.totalDataFiles=3
+--> write.totalDeleteFiles=1
+--> write.totalPositionalDeletes=1
+--> write.totalRecords=12
+JAVA metrics t AS DELETE FROM t WHERE id = 11;
+--> 4 other metrics are 0
+--> scan.indexedDeleteFiles=1
+--> scan.numDeletes=1
+--> scan.numOutputRows=9
+--> scan.numSplits=1
+--> scan.positionalDeleteFiles=1
+--> scan.resultDataFiles=1
+--> scan.resultDeleteFiles=1
+--> scan.scannedDataManifests=3
+--> scan.scannedDeleteManifests=1
+--> scan.skippedDataFiles=2
+--> scan.totalDataManifest=3
+--> scan.totalDeleteManifests=1
+--> since 4.0: Spark lets writes report metrics, and Iceberg reports what it committed
+--> 13 other metrics are 0
+--> scan.indexedDeleteFiles=1
+--> scan.numDeletes=1
+--> scan.numOutputRows=9
+--> scan.numSplits=1
+--> scan.positionalDeleteFiles=1
+--> scan.resultDataFiles=1
+--> scan.resultDeleteFiles=1
+--> scan.scannedDataManifests=3
+--> scan.scannedDeleteManifests=1
+--> scan.skippedDataFiles=2
+--> scan.totalDataManifest=3
+--> scan.totalDeleteManifests=1
+--> write.addedDeleteFiles=1
+--> write.addedPositionalDeleteFiles=1
+--> write.addedPositionalDeletes=2
+--> write.removedDeleteFiles=1
+--> write.removedPositionalDeleteFiles=1
+--> write.removedPositionalDeletes=1
+--> write.totalDataFiles=3
+--> write.totalDeleteFiles=1
+--> write.totalPositionalDeletes=2
+--> write.totalRecords=12
+--> since 4.1: The Iceberg 4.1 module reports the scan duration
+--> 13 other metrics are 0
+--> scan.indexedDeleteFiles=1
+--> scan.numDeletes=1
+--> scan.numOutputRows=9
+--> scan.numSplits=1
+--> scan.positionalDeleteFiles=1
+--> scan.resultDataFiles=1
+--> scan.resultDeleteFiles=1
+--> scan.scanDuration is set
+--> scan.scannedDataManifests=3
+--> scan.scannedDeleteManifests=1
+--> scan.skippedDataFiles=2
+--> scan.totalDataManifest=3
+--> scan.totalDeleteManifests=1
+--> write.addedDeleteFiles=1
+--> write.addedPositionalDeleteFiles=1
+--> write.addedPositionalDeletes=2
+--> write.removedDeleteFiles=1
+--> write.removedPositionalDeleteFiles=1
+--> write.removedPositionalDeletes=1
+--> write.totalDataFiles=3
+--> write.totalDeleteFiles=1
+--> write.totalPositionalDeletes=2
+--> write.totalRecords=12
+--> since 4.2: Spark counts the rows of each write
+--> 14 other metrics are 0
+--> scan.indexedDeleteFiles=1
+--> scan.numDeletes=1
+--> scan.numOutputRows=9
+--> scan.numSplits=1
+--> scan.positionalDeleteFiles=1
+--> scan.resultDataFiles=1
+--> scan.resultDeleteFiles=1
+--> scan.scanDuration is set
+--> scan.scannedDataManifests=3
+--> scan.scannedDeleteManifests=1
+--> scan.skippedDataFiles=2
+--> scan.totalDataManifest=3
+--> scan.totalDeleteManifests=1
+--> write.addedDeleteFiles=1
+--> write.addedPositionalDeleteFiles=1
+--> write.addedPositionalDeletes=2
+--> write.numDeletedRows=1
+--> write.numOutputRows=1
+--> write.removedDeleteFiles=1
+--> write.removedPositionalDeleteFiles=1
+--> write.removedPositionalDeletes=1
+--> write.totalDataFiles=3
+--> write.totalDeleteFiles=1
+--> write.totalPositionalDeletes=2
+--> write.totalRecords=12
+JAVA metrics t AS MERGE INTO t USING (SELECT explode(array(12, 21)) AS id, 'e' AS data) s ON t.id = s.id WHEN MATCHED THEN DELETE WHEN NOT MATCHED THEN INSERT *;
+--> 4 other metrics are 0
+--> scan.indexedDeleteFiles=1
+--> scan.numDeletes=2
+--> scan.numOutputRows=10
+--> scan.numSplits=3
+--> scan.positionalDeleteFiles=1
+--> scan.resultDataFiles=3
+--> scan.resultDeleteFiles=1
+--> scan.scannedDataManifests=3
+--> scan.scannedDeleteManifests=1
+--> scan.skippedDeleteManifests=1
+--> scan.totalDataManifest=3
+--> scan.totalDeleteManifests=2
+--> since 4.0: Spark lets writes report metrics, and Iceberg reports what it committed
+--> 11 other metrics are 0
+--> scan.indexedDeleteFiles=1
+--> scan.numDeletes=2
+--> scan.numOutputRows=10
+--> scan.numSplits=3
+--> scan.positionalDeleteFiles=1
+--> scan.resultDataFiles=3
+--> scan.resultDeleteFiles=1
+--> scan.scannedDataManifests=3
+--> scan.scannedDeleteManifests=1
+--> scan.skippedDeleteManifests=1
+--> scan.totalDataManifest=3
+--> scan.totalDeleteManifests=2
+--> write.addedDataFiles=1
+--> write.addedDeleteFiles=1
+--> write.addedPositionalDeleteFiles=1
+--> write.addedPositionalDeletes=3
+--> write.addedRecords=1
+--> write.removedDeleteFiles=1
+--> write.removedPositionalDeleteFiles=1
+--> write.removedPositionalDeletes=2
+--> write.totalDataFiles=4
+--> write.totalDeleteFiles=1
+--> write.totalPositionalDeletes=3
+--> write.totalRecords=13
+--> since 4.1: The Iceberg 4.1 module reports the scan duration
+--> 11 other metrics are 0
+--> scan.indexedDeleteFiles=1
+--> scan.numDeletes=2
+--> scan.numOutputRows=10
+--> scan.numSplits=3
+--> scan.positionalDeleteFiles=1
+--> scan.resultDataFiles=3
+--> scan.resultDeleteFiles=1
+--> scan.scanDuration is set
+--> scan.scannedDataManifests=3
+--> scan.scannedDeleteManifests=1
+--> scan.skippedDeleteManifests=1
+--> scan.totalDataManifest=3
+--> scan.totalDeleteManifests=2
+--> write.addedDataFiles=1
+--> write.addedDeleteFiles=1
+--> write.addedPositionalDeleteFiles=1
+--> write.addedPositionalDeletes=3
+--> write.addedRecords=1
+--> write.removedDeleteFiles=1
+--> write.removedPositionalDeleteFiles=1
+--> write.removedPositionalDeletes=2
+--> write.totalDataFiles=4
+--> write.totalDeleteFiles=1
+--> write.totalPositionalDeletes=3
+--> write.totalRecords=13
+--> since 4.2: Spark counts the rows of each write
+--> 11 other metrics are 0
+--> scan.indexedDeleteFiles=1
+--> scan.numDeletes=2
+--> scan.numOutputRows=10
+--> scan.numSplits=3
+--> scan.positionalDeleteFiles=1
+--> scan.resultDataFiles=3
+--> scan.resultDeleteFiles=1
+--> scan.scanDuration is set
+--> scan.scannedDataManifests=3
+--> scan.scannedDeleteManifests=1
+--> scan.skippedDeleteManifests=1
+--> scan.totalDataManifest=3
+--> scan.totalDeleteManifests=2
+--> write.addedDataFiles=1
+--> write.addedDeleteFiles=1
+--> write.addedPositionalDeleteFiles=1
+--> write.addedPositionalDeletes=3
+--> write.addedRecords=1
+--> write.numOutputRows=2
+--> write.removedDeleteFiles=1
+--> write.removedPositionalDeleteFiles=1
+--> write.removedPositionalDeletes=2
+--> write.totalDataFiles=4
+--> write.totalDeleteFiles=1
+--> write.totalPositionalDeletes=3
+--> write.totalRecords=13
+JAVA metrics t AS SELECT * FROM t;
+--> 4 other metrics are 0
+--> scan.indexedDeleteFiles=1
+--> scan.numDeletes=3
+--> scan.numOutputRows=10
+--> scan.numSplits=4
+--> scan.positionalDeleteFiles=1
+--> scan.resultDataFiles=4
+--> scan.resultDeleteFiles=1
+--> scan.scannedDataManifests=4
+--> scan.scannedDeleteManifests=1
+--> scan.skippedDeleteManifests=1
+--> scan.totalDataManifest=4
+--> scan.totalDeleteManifests=2
+--> since 4.1: The Iceberg 4.1 module reports the scan duration
+--> 4 other metrics are 0
+--> scan.indexedDeleteFiles=1
+--> scan.numDeletes=3
+--> scan.numOutputRows=10
+--> scan.numSplits=4
+--> scan.positionalDeleteFiles=1
+--> scan.resultDataFiles=4
+--> scan.resultDeleteFiles=1
+--> scan.scanDuration is set
+--> scan.scannedDataManifests=4
+--> scan.scannedDeleteManifests=1
+--> scan.skippedDeleteManifests=1
+--> scan.totalDataManifest=4
+--> scan.totalDeleteManifests=2
+SELECT operation, map_filter(summary, (k, v) -> k LIKE 'spark.%' AND k <> 'spark.app.id') FROM db.t.snapshots;
+--> append | {}
+--> append | {}
+--> append | {}
+--> delete | {}
+--> overwrite | {}
+--> overwrite | {}
+--> overwrite | {}
+--> overwrite | {}
+--> overwrite | {}
+--> overwrite | {}
+--> since 4.1: Spark passes MERGE metrics to the connector, and Iceberg adds them to the snapshot summary
+--> append | {}
+--> append | {}
+--> append | {}
+--> delete | {}
+--> overwrite | {spark.merge-into.num-target-rows-copied=0, spark.merge-into.num-target-rows-deleted=1, spark.merge-into.num-target-rows-inserted=1, spark.merge-into.num-target-rows-matched-deleted=1, spark.merge-into.num-target-rows-matched-updated=0, spark.merge-into.num-target-rows-not-matched-by-source-deleted=0, spark.merge-into.num-target-rows-not-matched-by-source-updated=0, spark.merge-into.num-target-rows-updated=0}
+--> overwrite | {spark.merge-into.num-target-rows-copied=1, spark.merge-into.num-target-rows-deleted=1, spark.merge-into.num-target-rows-inserted=2, spark.merge-into.num-target-rows-matched-deleted=0, spark.merge-into.num-target-rows-matched-updated=1, spark.merge-into.num-target-rows-not-matched-by-source-deleted=1, spark.merge-into.num-target-rows-not-matched-by-source-updated=0, spark.merge-into.num-target-rows-updated=1}
+--> overwrite | {}
+--> overwrite | {}
+--> overwrite | {}
+--> overwrite | {}
+--> since 4.2: Spark passes metrics of every write to the connector, and Iceberg adds them to the snapshot summary
+--> append | {spark.insert.num-inserted-rows=10}
+--> append | {spark.insert.num-inserted-rows=4}
+--> append | {spark.merge-into.num-target-rows-copied=0, spark.merge-into.num-target-rows-deleted=0, spark.merge-into.num-target-rows-inserted=1, spark.merge-into.num-target-rows-matched-deleted=0, spark.merge-into.num-target-rows-matched-updated=0, spark.merge-into.num-target-rows-not-matched-by-source-deleted=0, spark.merge-into.num-target-rows-not-matched-by-source-updated=0, spark.merge-into.num-target-rows-updated=0}
+--> delete | {spark.delete.num-copied-rows=0, spark.delete.num-deleted-rows=1}
+--> overwrite | {spark.delete.num-copied-rows=1, spark.delete.num-deleted-rows=1}
+--> overwrite | {spark.merge-into.num-target-rows-copied=0, spark.merge-into.num-target-rows-deleted=1, spark.merge-into.num-target-rows-inserted=1, spark.merge-into.num-target-rows-matched-deleted=1, spark.merge-into.num-target-rows-matched-updated=0, spark.merge-into.num-target-rows-not-matched-by-source-deleted=0, spark.merge-into.num-target-rows-not-matched-by-source-updated=0, spark.merge-into.num-target-rows-updated=0}
+--> overwrite | {spark.merge-into.num-target-rows-copied=1, spark.merge-into.num-target-rows-deleted=1, spark.merge-into.num-target-rows-inserted=2, spark.merge-into.num-target-rows-matched-deleted=0, spark.merge-into.num-target-rows-matched-updated=1, spark.merge-into.num-target-rows-not-matched-by-source-deleted=1, spark.merge-into.num-target-rows-not-matched-by-source-updated=0, spark.merge-into.num-target-rows-updated=1}
+--> overwrite | {spark.update.num-copied-rows=0, spark.update.num-updated-rows=1}
+--> overwrite | {spark.update.num-copied-rows=1, spark.update.num-updated-rows=1}
+--> overwrite | {}

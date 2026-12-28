@@ -139,6 +139,12 @@ if (flinkVersions.contains("2.3")) {
   project(":iceberg-flink:flink-runtime-2.3").name = "iceberg-flink-runtime-2.3"
 }
 
+if (!sparkVersions.isEmpty()) {
+  include ":iceberg-spark:spark-validation"
+  project(":iceberg-spark:spark-validation").projectDir = file('spark/validation')
+  project(":iceberg-spark:spark-validation").name = "iceberg-spark-validation"
+}
+
 if (sparkVersions.contains("3.5")) {
   include ":iceberg-spark:spark-3.5_${scalaVersion}"
   include ":iceberg-spark:spark-extensions-3.5_${scalaVersion}"

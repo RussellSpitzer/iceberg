@@ -1319,8 +1319,8 @@ project(':iceberg-bom') {
         "4.1": ["2.13"],
       ]
       rootProject.allprojects.forEach {
-        // Do not include ':iceberg-spark', the bom itself and the root project.
-        if (it.name != 'iceberg-bom' && it != rootProject && it.childProjects.isEmpty()) {
+        // Do not include ':iceberg-spark', the bom itself, the root project and unpublished modules.
+        if (it.name != 'iceberg-bom' && it.name != 'iceberg-spark-validation' && it != rootProject && it.childProjects.isEmpty()) {
           if (it.name.startsWith("iceberg-spark-")) {
             def sparkScalaMatcher = sparkScalaPattern.matcher(it.name)
             if (!sparkScalaMatcher.find()) {

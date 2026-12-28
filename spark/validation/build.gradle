@@ -1,0 +1,92 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+// Runs the SQL cases in src/integration/resources/cases against the runtime jar of every enabled
+// Spark version. The sources are compiled once per version against the public Spark SQL API.
+
+String scalaVersion = System.getProperty("scalaVersion") != null ? System.getProperty("scalaVersion") : System.getProperty("defaultScalaVersion")
+List<String> knownSparkVersions = System.getProperty("knownSparkVersions").split(",")
+List<String> sparkVersions = (System.getProperty("sparkVersions") != null ? System.getProperty("sparkVersions") : System.getProperty("defaultSparkVersions")).split(",")
+
+// this module is only used for testing
+tasks.withType(AbstractPublishToMaven).configureEach { enabled = false }
+
+def previousTask = null
+knownSparkVersions.findAll { sparkVersions.contains(it) }.each { sparkVersion ->
+  String suffix = "Spark${sparkVersion.replace('.', '')}"
+  String sparkScalaVersion = sparkVersion == '3.5' ? scalaVersion : '2.13'
+  def runtimeProject = project(":iceberg-spark:iceberg-spark-runtime-${sparkVersion}_${sparkScalaVersion}")
+  def runtimeJar = runtimeProject.tasks.named('shadowJar').flatMap { it.archiveFile }
+
+  def sources = sourceSets.create("integration${suffix}") {
+    java.srcDirs = ['src/integration/java']
+    resources.srcDirs = ['src/integration/resources']
+  }
+
+  dependencies {
+    add(sources.implementationConfigurationName, "org.apache.spark:spark-sql_${sparkScalaVersion}:${libs.versions."spark${sparkVersion.replace('.', '')}".get()}")
+    add(sources.runtimeOnlyConfigurationName, "org.apache.spark:spark-hive_${sparkScalaVersion}:${libs.versions."spark${sparkVersion.replace('.', '')}".get()}")
+    add(sources.implementationConfigurationName, libs.junit.jupiter)
+    add(sources.implementationConfigurationName, libs.junit.platform.launcher)
+    add(sources.implementationConfigurationName, libs.assertj.core)
+    add(sources.runtimeOnlyConfigurationName, libs.slf4j.simple)
+    // the runtime jar is the only Iceberg code on the classpath, as it is for users
+    add(sources.implementationConfigurationName, files(runtimeJar))
+  }
+
+  def validate = tasks.register("validate${suffix}", Test) {
+    description = "Runs the validation cases against Spark ${sparkVersion}"
+    group = 'verification'
+    useJUnitPlatform()
+    maxHeapSize = '2g'
+    // Spark and Derby leave files in the working directory
+    workingDir = temporaryDir
+    jvmArgs += project.property('extraJvmArgs')
+    testClassesDirs = sources.output.classesDirs
+    classpath = sources.runtimeClasspath
+    systemProperty 'validation.spark-version', sparkVersion
+    systemProperty 'validation.base-version', knownSparkVersions.first()
+    systemProperty 'validation.cases-dir', file('src/integration/resources/cases').path
+    systemProperty 'validation.cases', System.getProperty('validationCases', '.*')
+    systemProperty 'validation.update', System.getProperty('validationUpdate', 'false')
+    testLogging { exceptionFormat 'full' }
+  }
+
+  // these need Python with the same version of PySpark, so check does not run them
+  [validatePython: [], validateConnect: ['--connect']].each { name, options ->
+    tasks.register("${name}${suffix}", Exec) {
+      description = "Runs the validation cases through ${options ? 'Spark Connect' : 'PySpark'} ${sparkVersion}"
+      group = 'verification'
+      dependsOn runtimeJar, sources.classesTaskName
+      workingDir = temporaryDir
+      commandLine([System.getProperty('validationPython', 'python3'), file('python/validate.py').path,
+          '--jars', (files(runtimeJar) + sources.output.classesDirs).asPath,
+          '--cases', System.getProperty('validationCases', '.*')] + options)
+    }
+  }
+
+  // updating expected results has to go from the oldest to the newest version
+  def olderVersion = previousTask
+  if (olderVersion != null) {
+    validate.configure { mustRunAfter olderVersion }
+  }
+
+  previousTask = validate
+  tasks.named('check').configure { dependsOn validate }
+}
