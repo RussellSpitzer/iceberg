@@ -38,6 +38,7 @@ import org.apache.iceberg.mapping.MappingUtil;
 import org.apache.iceberg.mapping.NameMappingParser;
 import org.apache.iceberg.parquet.Parquet;
 import org.apache.iceberg.types.Conversions;
+import org.apache.iceberg.types.Types;
 
 /** Writes files that Spark can read but not write, like other engines do. */
 class ForeignFiles {
@@ -45,20 +46,29 @@ class ForeignFiles {
 
   /** Deletes the rows of an unpartitioned table where a column has a value. */
   static void deleteWhereEqual(Table table, Map<String, String> options) throws IOException {
-    Schema deleteSchema = table.schema().select(options.get("column"));
+    String column = options.get("column");
+    Schema deleteSchema = table.schema().select(column);
+    Types.NestedField field = deleteSchema.findField(column);
     OutputFile file = newFile(table, "delete-" + options.get("name") + ".parquet");
     EqualityDeleteWriter<Record> writer =
         Parquet.writeDeletes(file)
             .forTable(table)
             .rowSchema(deleteSchema)
             .createWriterFunc(GenericParquetWriter::create)
-            .equalityFieldIds(deleteSchema.columns().get(0).fieldId())
+            .equalityFieldIds(field.fieldId())
             .buildEqualityWriter();
     try (writer) {
-      Object value =
-          Conversions.fromPartitionString(
-              deleteSchema.columns().get(0).type(), options.get("value"));
-      writer.write(GenericRecord.create(deleteSchema).copy(options.get("column"), value));
+      Object value = Conversions.fromPartitionString(field.type(), options.get("value"));
+      GenericRecord row = GenericRecord.create(deleteSchema);
+      if (column.contains(".")) {
+        Record struct = GenericRecord.create(deleteSchema.columns().get(0).type().asStructType());
+        struct.set(0, value);
+        row.set(0, struct);
+      } else {
+        row.set(0, value);
+      }
+
+      writer.write(row);
     }
 
     table.newRowDelta().addDeletes(writer.toDeleteFile()).commit();

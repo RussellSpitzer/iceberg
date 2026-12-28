@@ -59,6 +59,7 @@ pattern. A case covers the pattern, not every assertion of the class.
 | Metrics in the Spark UI and snapshot summaries | `metrics` | TestCopyOnWriteDeleteMetrics, TestCopyOnWriteUpdateMetrics, TestCopyOnWriteMergeMetrics, TestMergeOnReadDeleteMetrics, TestMergeOnReadUpdateMetrics, TestMergeOnReadMergeMetrics, TestDeleteMetrics, TestUpdateMetrics, TestMergeMetrics, TestInsertMetrics, TestSparkReadMetrics, TestSparkWriteMetrics, TestSparkWriterMetrics, TestScanDuration |
 | Failed writes | `write-failures` | TestWriteAborts |
 | Rewrites that commit in groups | `actions`, `maintenance-procedures` | TestFileRewriteCoordinator, TestSparkStagedScan |
+| Statements and options common in projects that use Iceberg | `common-usage` | (none, taken from public code) |
 | Catalog cache, Hadoop overrides, mapped names | `catalog-options` | TestSparkCatalogCacheExpiration, TestSparkCatalogHadoopOverrides, TestSparkCatalogIdentifierMapping |
 | Unknown partition transforms | `forward-compatibility` | TestForwardCompatibility |
 | Streaming limits, offsets and async planning | `streaming-planning` | TestAsyncSparkMicroBatchPlanner, TestMicroBatchPlanningUtils, TestStreamingOffset, TestStreamingInitialOffsetStore, TestStreamingCheckpointHadoopIO |
@@ -68,6 +69,27 @@ pattern. A case covers the pattern, not every assertion of the class.
 | Equality deletes and Avro enums from other engines | `foreign-files` | TestColumnarBatchUtil, TestSparkAvroEnums |
 | Readers close their files | `open-files` | TestBaseReader |
 | Planning on executors, Java and Kryo serialization | `planning-distributed`, `planning-distributed-kryo` | TestDataFileSerialization, TestFileIOSerialization, TestHadoopMetricsContextSerialization, TestManifestFileSerialization, TestScanTaskSerialization, TestTableSerialization, TestSerializableFileIOWithSize, TestSparkTableUtil, TestSparkDistributedDataScanDeletes, TestSparkDistributedDataScanFilterFiles, TestSparkDistributedDataScanJavaSerialization, TestSparkDistributedDataScanKryoSerialization, TestSparkDistributedDataScanReporting |
+
+# Reported problems
+
+Cases taken from GitHub issues and mailing list threads. "Wrong today" means that the result of the
+newest version is still wrong, so a fix shows up as a changed result.
+
+| Topic | Case | Wrong today | Correct today |
+|---|---|---|---|
+| Partition fields that are dropped, renamed or added back | `partition-source-columns` | #19435, #10234, #19388, #19117, #19139, #19195, #19286, #19270, #19284, #19411, #19306, #19140, #19409, #19408, #19406 | #19407, #17425, #17915 |
+| Filters with NULL, NaN and other values | `filter-semantics` | #19110, #18412, #18672, #19434, #18605, #19264, #18723, #19191, #19064, #15502, #19023, #12702 | #15069, #15128, #14995, #17345 |
+| Branches, tags and write-audit-publish | `branch-targets` | #19417 (since 4.1), #19686, #19194, #19188, #19141, #19558, #19644, #15060 | #19118 (since 4.1), #14953, #18713 |
+| Changelogs | `changelog-values` | #19412, #19307, #19192, #19193 | #18211, #14851 |
+| Structs, renames and defaults | `struct-changes` | #19305, #19137, #19189, #19285, #16510, #19271, #19269, #18305, #10751, #19273 | #19138, #16246, #19272, #16690 |
+| Delete files, cherry-picks and maintenance | `delete-files` | #19404, #19190, #19374, #18620, #19405, #19304, #19287, #19478, #16418, #18386 | #18601 |
+| Several scans of a table, joins on partitions | `scan-reuse-and-joins` | | #18556 (since 4.2), #15349, #15119, #10450, #13530, #15610 |
+| Table replacement next to another writer | `concurrent-replace` | #16942 | |
+| MERGE, parameters, views, DataFrames | `common-usage` | #17288 (since 4.0) | #14585, #16451, #16625, #15741 |
+| MERGE that Spark plans as an append | `concurrent-merge` | #12653 | |
+
+Not covered: #18004 is a race inside one scan that a case cannot trigger reliably, #19410 depends on the
+order in which manifests are read, and #17042 needs a file that was added twice.
 
 # What is left out
 

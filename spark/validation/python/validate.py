@@ -73,7 +73,16 @@ METASTORE = "jdbc:derby:memory:validation;create=true"
 # steps that only read, so the case can go on without them
 JVM_READS = {"requests", "fileHeaders", "listFiles", "metrics", "openStreams"}
 # steps that change tables, so later results would differ without them
-JVM_WRITES = {"action", "appendAvroEnums", "copyMetadata", "deleteWhereEqual", "writeFile"}
+JVM_WRITES = {
+    "action",
+    "addColumn",
+    "appendAvroEnums",
+    "copyMetadata",
+    "deleteWhereEqual",
+    "writeFile",
+}
+# DataFrames that a case defines first and reads after the table changed
+DEFINED = {}
 
 
 class NeedsJvm(Exception):
@@ -383,8 +392,27 @@ def run_step(spark, statement):
         return spark.read.options(**options).table(table)
     if name == "stream":
         return run_stream(spark, table, options)
+    if name == "foreachBatch":
+        return run_foreach_batch(spark, table, options)
+    if name == "catalog":
+        return describe_with_catalog_api(spark, table)
+    if name == "parameters":
+        return run_with_parameters(spark, query, options)
+    if name == "deleteFile":
+        path = Path(table)
+        path.unlink()
+        path.with_name(f".{path.name}.crc").unlink(missing_ok=True)
+        return None
+    if name in ("define", "collect") and "connect" in type(spark).__module__:
+        # a Spark Connect DataFrame is analyzed again each time it runs
+        raise NeedsJvm(name + " with a fixed plan", False)
+    if name == "collect":
+        return DEFINED[table]
 
     frame = spark.sql(query)
+    if name == "define":
+        DEFINED[table] = frame
+        return None
     mode = "overwrite" if options.get("mode", "").lower() == "overwrite" else "append"
     if name == "save":
         frame.write.format("iceberg").options(**options).mode(mode).save(table)
@@ -419,22 +447,61 @@ def run_step(spark, statement):
 
 
 def run_stream(spark, source, options):
-    target = options.pop("to")
+    target = options.pop("to", None)
+    path = options.pop("path", None)
     checkpoint = options.pop("checkpoint")
     output_mode = options.pop("output-mode", "append")
     frame = spark.readStream.format("iceberg").options(**options).load(source)
     if output_mode == "complete":
         frame = frame.groupBy().count()
-    query = (
+    writer = (
         frame.writeStream.format("iceberg")
         .outputMode(output_mode)
         .option("checkpointLocation", checkpoint)
         .option("fanout-enabled", "true")
         .trigger(availableNow=True)
-        .toTable(target)
     )
+    query = writer.start(path) if path else writer.toTable(target)
     query.awaitTermination()
     return None
+
+
+def run_foreach_batch(spark, source, options):
+    target = options["to"]
+
+    def merge(batch, batch_id):
+        batch.createOrReplaceTempView("updates")
+        batch.sparkSession.sql(
+            f"MERGE INTO {target} t USING updates s ON t.id = s.id"
+            " WHEN MATCHED THEN UPDATE SET * WHEN NOT MATCHED THEN INSERT *"
+        )
+
+    frame = (
+        spark.readStream.format("iceberg")
+        .option("streaming-max-files-per-micro-batch", "1")
+        .load(source)
+    )
+    writer = frame.writeStream.option("checkpointLocation", options["checkpoint"])
+    writer.trigger(availableNow=True).foreachBatch(merge).start().awaitTermination()
+    return None
+
+
+def run_with_parameters(spark, sql, options):
+    values = {key: int(value) if value.isdigit() else value for key, value in options.items()}
+    if "1" in values:
+        return spark.sql(sql, args=[values[str(i + 1)] for i in range(len(values))])
+    return spark.sql(sql, args=values)
+
+
+def describe_with_catalog_api(spark, table):
+    exists = spark.catalog.tableExists(table)
+    lines = ["exists: " + str(exists).lower()]
+    if exists:
+        lines.append("type: " + spark.catalog.getTable(table).tableType)
+        for column in spark.catalog.listColumns(table):
+            partition = str(column.isPartition).lower()
+            lines.append(f"column: {column.name} {column.dataType}, partition {partition}")
+    return spark.createDataFrame([Row(line=line) for line in lines])
 
 
 def check_python_api(runner):

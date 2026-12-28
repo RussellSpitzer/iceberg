@@ -32,11 +32,16 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.apache.iceberg.HasTableOperations;
 import org.apache.iceberg.Table;
+import org.apache.iceberg.expressions.Expressions;
 import org.apache.iceberg.relocated.com.google.common.collect.Lists;
 import org.apache.iceberg.relocated.com.google.common.collect.Maps;
 import org.apache.iceberg.relocated.com.google.common.collect.Sets;
 import org.apache.iceberg.spark.Spark3Util;
 import org.apache.iceberg.spark.actions.SparkActions;
+import org.apache.iceberg.types.Conversions;
+import org.apache.iceberg.types.Type;
+import org.apache.iceberg.types.Types;
+import org.apache.spark.api.java.function.VoidFunction2;
 import org.apache.spark.sql.Column;
 import org.apache.spark.sql.DataFrameWriterV2;
 import org.apache.spark.sql.Dataset;
@@ -62,6 +67,9 @@ class JavaSteps {
           "JAVA (\\w+) (\\S+)(?:\\s+OPTIONS \\((.*?)\\))?(?:\\s+ON (.*?))?(?:\\s+AS (.*))?",
           Pattern.DOTALL);
 
+  // DataFrames that a case defines first and reads after the table changed
+  private static final Map<String, Dataset<Row>> DEFINED = Maps.newHashMap();
+
   private JavaSteps() {}
 
   static boolean isStep(String statement) {
@@ -76,6 +84,10 @@ class JavaSteps {
 
     String table = step.group(2);
     Map<String, String> options = parseOptions(step.group(3));
+    if (step.group(1).equals("parameters")) {
+      return parameters(spark, step.group(5), options);
+    }
+
     Column condition = step.group(4) != null ? functions.expr(step.group(4)) : null;
     Dataset<Row> query = step.group(5) != null ? spark.sql(step.group(5)) : null;
 
@@ -123,6 +135,22 @@ class JavaSteps {
       case "stream":
         stream(spark, table, options);
         return List.of();
+      case "foreachBatch":
+        foreachBatch(spark, table, options);
+        return List.of();
+      case "define":
+        DEFINED.put(table, query);
+        return List.of();
+      case "collect":
+        return DEFINED.get(table).collectAsList();
+      case "catalog":
+        return catalog(spark, table);
+      case "addColumn":
+        addColumn(Spark3Util.loadIcebergTable(spark, table), options);
+        return List.of();
+      case "deleteFile":
+        deleteFile(Path.of(table));
+        return List.of();
       case "requests":
         return spark
             .createDataset(MockRestCatalog.takeRequests(), Encoders.STRING())
@@ -148,8 +176,7 @@ class JavaSteps {
       case "writeFile":
         Path file = Path.of(table);
         Files.writeString(file, options.get("text"));
-        // the checksum that Hadoop wrote for the old content
-        Files.deleteIfExists(file.resolveSibling("." + file.getFileName() + ".crc"));
+        deleteChecksum(file);
         return List.of();
       case "sleep":
         Thread.sleep(Long.parseLong(table));
@@ -159,6 +186,26 @@ class JavaSteps {
       default:
         throw new IllegalArgumentException("Unknown step: " + step.group(1));
     }
+  }
+
+  /** Adds a column with a default, which Spark SQL does not support in every version. */
+  private static void addColumn(Table table, Map<String, String> options) {
+    Type type = Types.fromPrimitiveString(options.get("type"));
+    Object value = Conversions.fromPartitionString(type, options.get("default"));
+    table
+        .updateSchema()
+        .addColumn(options.get("name"), type, null, Expressions.lit(value))
+        .commit();
+  }
+
+  private static void deleteFile(Path file) throws IOException {
+    Files.delete(file);
+    deleteChecksum(file);
+  }
+
+  /** Deletes the checksum that Hadoop wrote for the old content of a file. */
+  private static void deleteChecksum(Path file) throws IOException {
+    Files.deleteIfExists(file.resolveSibling("." + file.getFileName() + ".crc"));
   }
 
   private static Map<String, String> parseOptions(String options) {
@@ -201,6 +248,7 @@ class JavaSteps {
       throws Exception {
     Map<String, String> readOptions = Maps.newHashMap(options);
     String target = readOptions.remove("to");
+    String path = readOptions.remove("path");
     String checkpoint = readOptions.remove("checkpoint");
     String outputMode = readOptions.remove("output-mode");
 
@@ -217,8 +265,69 @@ class JavaSteps {
             .option("checkpointLocation", checkpoint)
             .option("fanout-enabled", "true")
             .trigger(Trigger.AvailableNow());
-    StreamingQuery query = writer.toTable(target);
+    StreamingQuery query = path != null ? writer.start(path) : writer.toTable(target);
     query.awaitTermination();
+  }
+
+  /** Merges every batch of a stream into a table by its id column. */
+  private static void foreachBatch(SparkSession spark, String source, Map<String, String> options)
+      throws Exception {
+    VoidFunction2<Dataset<Row>, Long> merge =
+        (batch, batchId) -> {
+          batch.createOrReplaceTempView("updates");
+          batch
+              .sparkSession()
+              .sql(
+                  "MERGE INTO "
+                      + options.get("to")
+                      + " t USING updates s ON t.id = s.id WHEN MATCHED THEN UPDATE SET *"
+                      + " WHEN NOT MATCHED THEN INSERT *");
+        };
+    spark
+        .readStream()
+        .format("iceberg")
+        .option("streaming-max-files-per-micro-batch", "1")
+        .load(source)
+        .writeStream()
+        .option("checkpointLocation", options.get("checkpoint"))
+        .trigger(Trigger.AvailableNow())
+        .foreachBatch(merge)
+        .start()
+        .awaitTermination();
+  }
+
+  /** Binds options named 1, 2, ... to positional parameters and other options by name. */
+  private static List<Row> parameters(SparkSession spark, String sql, Map<String, String> options) {
+    Map<String, Object> named = Maps.newHashMap();
+    options.forEach(
+        (name, value) -> named.put(name, value.matches("\\d+") ? Integer.valueOf(value) : value));
+    if (!named.containsKey("1")) {
+      return spark.sql(sql, named).collectAsList();
+    }
+
+    Object[] positional = new Object[named.size()];
+    named.forEach((position, value) -> positional[Integer.parseInt(position) - 1] = value);
+    return spark.sql(sql, positional).collectAsList();
+  }
+
+  private static List<Row> catalog(SparkSession spark, String name) throws Exception {
+    List<String> lines = Lists.newArrayList();
+    lines.add("exists: " + spark.catalog().tableExists(name));
+    if (spark.catalog().tableExists(name)) {
+      lines.add("type: " + spark.catalog().getTable(name).tableType());
+      spark
+          .catalog()
+          .listColumns(name)
+          .collectAsList()
+          .forEach(
+              column ->
+                  lines.add(
+                      String.format(
+                          "column: %s %s, partition %s",
+                          column.name(), column.dataType(), column.isPartition())));
+    }
+
+    return spark.createDataset(lines, Encoders.STRING()).toDF().collectAsList();
   }
 
   /** Returns the first bytes of each kind of file, which show whether the file is encrypted. */

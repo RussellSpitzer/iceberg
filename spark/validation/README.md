@@ -49,7 +49,8 @@ INSERT INTO t (id) VALUES (3);
 * `CONCURRENTLY <statement>; <row-level command>;` commits the first statement after the second one
   read the table and before it writes.
 * `-- application conf <key>=<value>` in the first lines starts a new Spark application for the case.
-* `-- known issue: <text>` marks a result that is wrong today. Update the case when it gets fixed.
+* `-- known issue: <text>` marks a result that is wrong today, with the GitHub issue if there is one.
+  Update the case when it gets fixed.
 * `EXPLAIN` keeps operator names and pushed filters. Errors keep their Spark error condition.
 * File names, snapshot IDs, timestamps and file sizes are masked.
 
