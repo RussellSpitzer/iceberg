@@ -215,7 +215,8 @@ def error_line(error, tmp):
             if condition and condition != "STREAM_FAILED" and "_LEGACY_ERROR" not in condition:
                 return "error " + condition
         java_error = java_error.getCause()
-    lines = str(root.getMessage()).splitlines()
+    message = root.getMessage()
+    lines = ["null"] if message is None else str(message).splitlines()
     name = root.getClass().getSimpleName()
     return mask(f"error {name}: {lines[0] if lines else ''}".strip().replace(tmp, "${tmp}"))
 
@@ -331,7 +332,7 @@ class Runner:
                 continue
             except Exception as e:  # any failure is a result to compare
                 matches = error_matches(expected, e, tmp)
-                if not matches and self.hides_causes and expected[:1] and "error " in expected[0]:
+                if not matches and self.cannot_check(expected):
                     skipped += 1
                     continue
                 checked += 1
@@ -343,6 +344,12 @@ class Runner:
             if actual != expected:
                 problems.append((statement, expected, actual))
         return checked, skipped, problems
+
+    def cannot_check(self, expected):
+        """Whether Spark Connect leaves out what is needed to compare an error."""
+        if not self.connect or not expected or not expected[0].startswith("error "):
+            return False
+        return self.hides_causes or expected[0].endswith(": null")
 
     def run(self, session, sql, variables, tmp):
         if sql.startswith("CONCURRENTLY "):
