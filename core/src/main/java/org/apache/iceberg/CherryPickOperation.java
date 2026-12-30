@@ -218,6 +218,7 @@ class CherryPickOperation extends MergingSnapshotProducer<CherryPickOperation> {
     }
   }
 
+  // a repeated pick is not detected if the picked files were rewritten or deleted in the meantime
   private void validateFilesNotInTable(TableMetadata base) {
     if (base.currentSnapshot() == null) {
       return;
