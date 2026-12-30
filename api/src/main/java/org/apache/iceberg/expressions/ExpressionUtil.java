@@ -25,21 +25,18 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.StreamSupport;
-import org.apache.iceberg.ContentFile;
 import org.apache.iceberg.PartitionSpec;
 import org.apache.iceberg.Schema;
 import org.apache.iceberg.Table;
 import org.apache.iceberg.relocated.com.google.common.collect.ImmutableSet;
 import org.apache.iceberg.relocated.com.google.common.collect.Lists;
 import org.apache.iceberg.transforms.Transforms;
-import org.apache.iceberg.types.Comparators;
 import org.apache.iceberg.types.Type;
 import org.apache.iceberg.types.Types;
 import org.apache.iceberg.util.DateTimeUtil;
@@ -797,36 +794,5 @@ public class ExpressionUtil {
         break;
     }
     return builder.toString();
-  }
-
-  /**
-   * Returns true if both bounds of a UUID column are known and are out of order.
-   *
-   * <p>Bounds may have been produced by comparing UUIDs as signed values. Such bounds are out of
-   * order when the values are on both sides of the sign boundary, and must be treated as unknown.
-   */
-  static boolean hasInvertedUUIDBounds(Object lower, Object upper) {
-    return lower != null
-        && upper != null
-        && Comparators.forType(Types.UUIDType.get()).compare(lower, upper) > 0;
-  }
-
-  /**
-   * Returns true if the UUID bounds of a file may be too narrow because values on one side of the
-   * sign boundary were missed.
-   *
-   * <p>Bounds of files with multiple row groups may have been merged by comparing UUIDs as signed
-   * values. Bounds of a single row group are always correct.
-   */
-  static boolean mayHaveSignedUUIDBounds(ContentFile<?> file) {
-    List<Long> splitOffsets = file.splitOffsets();
-    return splitOffsets == null || splitOffsets.size() != 1;
-  }
-
-  /** Returns true if both values are UUIDs and are on different sides of the sign boundary. */
-  static boolean haveDifferentUUIDSigns(Object left, Object right) {
-    return left instanceof UUID leftUUID
-        && right instanceof UUID rightUUID
-        && (leftUUID.getMostSignificantBits() ^ rightUUID.getMostSignificantBits()) < 0;
   }
 }

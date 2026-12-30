@@ -767,6 +767,12 @@ public abstract class DeleteFileIndexTestBase<
     assertThat(uuidEqualityDeletes(middle, high, low)).isEmpty();
     // signed order
     assertThat(uuidEqualityDeletes(high, low, middle)).hasSize(1);
+    assertThat(
+            uuidEqualityDeletes(
+                new UUID(1L, 0x8000000000000001L),
+                new UUID(2L, 0x8000000000000001L),
+                new UUID(1L, 5L)))
+        .hasSize(1);
   }
 
   private static DeleteFile[] uuidEqualityDeletes(

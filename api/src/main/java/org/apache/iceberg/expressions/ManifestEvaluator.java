@@ -121,7 +121,7 @@ public class ManifestEvaluator {
       }
 
       PartitionFieldSummary summary = stats.get(Accessors.toPosition(ref.accessor()));
-      return ExpressionUtil.hasInvertedUUIDBounds(
+      return SignedUUIDBounds.areInverted(
           Conversions.fromByteBuffer(ref.type(), summary.lowerBound()),
           Conversions.fromByteBuffer(ref.type(), summary.upperBound()));
     }

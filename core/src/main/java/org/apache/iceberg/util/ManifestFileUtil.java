@@ -47,7 +47,7 @@ public class ManifestFileUtil {
     @SuppressWarnings("unchecked")
     FieldSummary(Type.PrimitiveType primitive, ManifestFile.PartitionFieldSummary summary) {
       this.type = primitive;
-      this.comparator = comparator(primitive);
+      this.comparator = Comparators.forType(primitive);
       this.javaClass = (Class<T>) primitive.typeId().javaClass();
       this.lowerBound = Conversions.fromByteBuffer(primitive, summary.lowerBound());
       this.upperBound = Conversions.fromByteBuffer(primitive, summary.upperBound());
@@ -56,16 +56,6 @@ public class ManifestFileUtil {
     }
 
     @SuppressWarnings("unchecked")
-    private static <T> Comparator<T> comparator(Type.PrimitiveType type) {
-      if (type.typeId() == Type.TypeID.UUID) {
-        // the low bits of the bounds are not reliable because they may be written in signed order
-        return (Comparator<T>)
-            Comparator.comparing(UUID::getMostSignificantBits, Long::compareUnsigned);
-      }
-
-      return Comparators.forType(type);
-    }
-
     boolean canContain(Object value) {
       if (value == null) {
         return containsNull;
@@ -89,22 +79,16 @@ public class ManifestFileUtil {
         return false;
       }
 
-      if (comparator.compare(lowerBound, upperBound) > 0) {
-        // UUID bounds may be out of order if they were produced with a signed comparison
-        return true;
-      }
-
       T typedValue = javaClass.cast(value);
 
-      if (comparator.compare(typedValue, lowerBound) < 0) {
-        return false;
-      }
+      // UUID bounds may have been produced in signed order
+      return isWithinBounds(comparator, typedValue)
+          || (type.typeId() == Type.TypeID.UUID
+              && isWithinBounds((Comparator<T>) Comparator.<UUID>naturalOrder(), typedValue));
+    }
 
-      if (comparator.compare(typedValue, upperBound) > 0) {
-        return false;
-      }
-
-      return true;
+    private boolean isWithinBounds(Comparator<T> order, T value) {
+      return order.compare(value, lowerBound) >= 0 && order.compare(value, upperBound) <= 0;
     }
   }
 

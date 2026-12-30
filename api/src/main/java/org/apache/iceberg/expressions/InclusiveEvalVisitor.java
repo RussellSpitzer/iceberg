@@ -64,32 +64,12 @@ abstract class InclusiveEvalVisitor extends ExpressionVisitors.BoundVisitor<Bool
     return null;
   }
 
-  /** Return true if UUID bounds may be missing values from one side of the sign boundary. */
-  protected boolean mayHaveSignedUUIDBounds() {
-    return false;
-  }
-
   @Override
   public <T> Boolean predicate(BoundPredicate<T> pred) {
-    return super.predicate(pred) || hasUnreliableUUIDBound(pred);
-  }
-
-  private <T> boolean hasUnreliableUUIDBound(BoundPredicate<T> pred) {
-    if (!pred.isLiteralPredicate()
-        || pred.term().type().typeId() != Type.TypeID.UUID
-        || !mayHaveSignedUUIDBounds()) {
-      return false;
-    }
-
-    T bound =
-        switch (pred.op()) {
-          case LT, LT_EQ -> readLowerBound(pred.term());
-          case GT, GT_EQ -> readUpperBound(pred.term());
-          default -> null;
-        };
-
-    return ExpressionUtil.haveDifferentUUIDSigns(
-        bound, pred.asLiteralPredicate().literal().value());
+    return super.predicate(pred)
+        || (pred.term().type().typeId() == Type.TypeID.UUID
+            && SignedUUIDBounds.mayMatch(
+                pred, readLowerBound(pred.term()), readUpperBound(pred.term())));
   }
 
   @Override
@@ -497,7 +477,7 @@ abstract class InclusiveEvalVisitor extends ExpressionVisitors.BoundVisitor<Bool
 
   private <T> boolean hasInvertedBounds(Bound<T> term) {
     return ((BoundTerm<T>) term).type().typeId() == Type.TypeID.UUID
-        && ExpressionUtil.hasInvertedUUIDBounds(readLowerBound(term), readUpperBound(term));
+        && SignedUUIDBounds.areInverted(readLowerBound(term), readUpperBound(term));
   }
 
   private <T> T readLowerBound(Bound<T> term) {

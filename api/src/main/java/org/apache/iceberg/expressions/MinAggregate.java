@@ -47,7 +47,7 @@ public class MinAggregate<T> extends ValueAggregate<T> {
     }
 
     if (type.typeId() == Type.TypeID.UUID
-        && ExpressionUtil.hasInvertedUUIDBounds(
+        && SignedUUIDBounds.areInverted(
             Conversions.fromByteBuffer(type, safeGet(file.lowerBounds(), fieldId)),
             Conversions.fromByteBuffer(type, safeGet(file.upperBounds(), fieldId)))) {
       return false;

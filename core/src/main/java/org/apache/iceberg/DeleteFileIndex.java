@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.function.Function;
@@ -321,6 +322,7 @@ class DeleteFileIndex {
     return true;
   }
 
+  @SuppressWarnings("unchecked")
   private static <T> boolean rangesOverlap(
       Types.NestedField field,
       ByteBuffer dataLowerBuf,
@@ -332,21 +334,25 @@ class DeleteFileIndex {
 
     T dataLower = Conversions.fromByteBuffer(type, dataLowerBuf);
     T dataUpper = Conversions.fromByteBuffer(type, dataUpperBuf);
-    if (comparator.compare(dataLower, dataUpper) > 0
-        || comparator.compare(deleteLower, deleteUpper) > 0) {
-      // UUID bounds may be out of order if they were produced with a signed comparison
+    if (rangesOverlap(comparator, dataLower, dataUpper, deleteLower, deleteUpper)) {
       return true;
     }
 
-    if (comparator.compare(dataLower, deleteUpper) > 0) {
+    if (type.typeId() != Type.TypeID.UUID) {
       return false;
     }
 
-    if (comparator.compare(deleteLower, dataUpper) > 0) {
-      return false;
-    }
+    // UUID bounds may have been produced in signed order, which can put them out of order
+    Comparator<T> signed = (Comparator<T>) Comparator.<UUID>naturalOrder();
+    return comparator.compare(dataLower, dataUpper) > 0
+        || comparator.compare(deleteLower, deleteUpper) > 0
+        || rangesOverlap(signed, dataLower, dataUpper, deleteLower, deleteUpper);
+  }
 
-    return true;
+  private static <T> boolean rangesOverlap(
+      Comparator<T> comparator, T dataLower, T dataUpper, T deleteLower, T deleteUpper) {
+    return comparator.compare(dataLower, deleteUpper) <= 0
+        && comparator.compare(deleteLower, dataUpper) <= 0;
   }
 
   private static boolean allNonNull(Map<Integer, Long> nullValueCounts, Types.NestedField field) {
