@@ -44,6 +44,8 @@ import org.apache.iceberg.relocated.com.google.common.collect.Lists;
 import org.apache.iceberg.types.Conversions;
 import org.apache.iceberg.types.Type;
 import org.apache.iceberg.types.Types;
+import org.apache.iceberg.variants.Variant;
+import org.apache.iceberg.variants.Variants;
 import org.junit.jupiter.api.Test;
 
 /** Test Metrics for ORC. */
@@ -137,6 +139,20 @@ public class TestOrcMetrics extends TestMetrics {
     assertThat(actualUpper).isEqualTo(expectedUpper);
     // guard against the micros regression: the bound must not be ~1000x smaller
     assertThat(actualLower).isEqualTo(1500L);
+  }
+
+  @Test
+  public void variantCounts() throws IOException {
+    Schema schema = new Schema(Types.NestedField.optional(1, "v", Types.VariantType.get()));
+    GenericRecord record = GenericRecord.create(schema);
+    record.set(0, Variant.of(Variants.emptyMetadata(), Variants.of("value")));
+    GenericRecord nullRecord = GenericRecord.create(schema);
+
+    Metrics metrics = getMetrics(schema, record, nullRecord);
+
+    assertCounts(1, 2L, 1L, metrics);
+    assertThat(metrics.lowerBounds()).isEmpty();
+    assertThat(metrics.upperBounds()).isEmpty();
   }
 
   @Override

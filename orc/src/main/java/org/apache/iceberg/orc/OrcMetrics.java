@@ -389,5 +389,11 @@ public class OrcMetrics {
           .forEach(result::add);
       return result.build();
     }
+
+    @Override
+    public Set<Integer> variant(
+        TypeDescription variant, Set<Integer> metadata, Set<Integer> value) {
+      return ImmutableSet.of();
+    }
   }
 }
