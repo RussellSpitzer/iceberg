@@ -31,6 +31,7 @@ import static org.apache.iceberg.types.Types.NestedField.required;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.ByteBuffer;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import org.apache.iceberg.DataFile;
@@ -116,6 +117,42 @@ public class TestUUIDBounds {
   }
 
   @Test
+  public void testRangeFiltersWithMultipleRowGroups() {
+    // bounds merged in signed order may be missing values on the other side of the sign boundary
+    for (List<Long> offsets : Arrays.asList(null, ImmutableList.of(4L, 100L))) {
+      DataFile low = file(UUID_10, UUID_60, offsets);
+      assertMetrics(low, lessThan("id", UUID_80), true, false);
+      assertMetrics(low, lessThanOrEqual("id", UUID_80), true, false);
+      assertMetrics(low, greaterThan("id", UUID_80), true, false);
+      assertMetrics(low, greaterThanOrEqual("id", UUID_80), true, false);
+
+      DataFile high = file(UUID_80, UUID_F0, offsets);
+      assertMetrics(high, lessThan("id", UUID_60), true, false);
+      assertMetrics(high, lessThanOrEqual("id", UUID_60), true, false);
+      assertMetrics(high, greaterThan("id", UUID_60), true, false);
+      assertMetrics(high, greaterThanOrEqual("id", UUID_60), true, false);
+
+      // files are still pruned by values on the same side
+      DataFile narrow = file(UUID_40, UUID_40, offsets);
+      assertMetrics(narrow, lessThan("id", UUID_10), false, false);
+      assertMetrics(narrow, lessThan("id", UUID_60), true, true);
+      assertMetrics(narrow, greaterThan("id", UUID_60), false, false);
+      assertMetrics(narrow, greaterThan("id", UUID_10), true, true);
+    }
+  }
+
+  @Test
+  public void testRangeFiltersWithSingleRowGroup() {
+    DataFile low = file(UUID_10, UUID_60, ImmutableList.of(4L));
+    assertMetrics(low, lessThan("id", UUID_80), true, true);
+    assertMetrics(low, greaterThan("id", UUID_80), false, false);
+
+    DataFile high = file(UUID_80, UUID_F0, ImmutableList.of(4L));
+    assertMetrics(high, lessThan("id", UUID_60), false, false);
+    assertMetrics(high, greaterThan("id", UUID_60), true, true);
+  }
+
+  @Test
   public void testMinMaxAggregates() {
     AggregateEvaluator evaluator = minMaxEvaluator();
     evaluator.update(file(UUID_10, UUID_40));
@@ -152,7 +189,21 @@ public class TestUUIDBounds {
         .isEqualTo(expected);
   }
 
+  private static void assertMetrics(
+      DataFile file, Expression expr, boolean mayMatch, boolean mustMatch) {
+    assertThat(new InclusiveMetricsEvaluator(SCHEMA, expr).eval(file))
+        .as("File may match %s", expr)
+        .isEqualTo(mayMatch);
+    assertThat(new StrictMetricsEvaluator(SCHEMA, expr).eval(file))
+        .as("File must match %s", expr)
+        .isEqualTo(mustMatch);
+  }
+
   private static DataFile file(UUID lower, UUID upper) {
+    return file(lower, upper, ImmutableList.of(4L));
+  }
+
+  private static DataFile file(UUID lower, UUID upper, List<Long> splitOffsets) {
     return new TestDataFile(
         "file.parquet",
         Row.of(),
@@ -161,7 +212,12 @@ public class TestUUIDBounds {
         ImmutableMap.of(1, 0L),
         null,
         ImmutableMap.of(1, toBuffer(lower)),
-        ImmutableMap.of(1, toBuffer(upper)));
+        ImmutableMap.of(1, toBuffer(upper))) {
+      @Override
+      public List<Long> splitOffsets() {
+        return splitOffsets;
+      }
+    };
   }
 
   private static ManifestFile manifest(UUID lower, UUID upper) {

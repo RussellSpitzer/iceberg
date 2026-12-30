@@ -75,6 +75,7 @@ public class StrictMetricsEvaluator {
     private Map<Integer, Long> nanCounts = null;
     private Map<Integer, ByteBuffer> lowerBounds = null;
     private Map<Integer, ByteBuffer> upperBounds = null;
+    private boolean mayHaveSignedUUIDBounds = false;
 
     private MetricsEvalVisitor(StructType struct) {
       super(struct);
@@ -90,8 +91,32 @@ public class StrictMetricsEvaluator {
       this.nanCounts = file.nanValueCounts();
       this.lowerBounds = file.lowerBounds();
       this.upperBounds = file.upperBounds();
+      this.mayHaveSignedUUIDBounds = ExpressionUtil.mayHaveSignedUUIDBounds(file);
 
       return ExpressionVisitors.visitEvaluator(expr, this);
+    }
+
+    @Override
+    public <T> Boolean predicate(BoundPredicate<T> pred) {
+      return super.predicate(pred) && !hasUnreliableUUIDBound(pred);
+    }
+
+    private <T> boolean hasUnreliableUUIDBound(BoundPredicate<T> pred) {
+      if (!mayHaveSignedUUIDBounds
+          || !pred.isLiteralPredicate()
+          || pred.ref().type().typeId() != Type.TypeID.UUID) {
+        return false;
+      }
+
+      Object bound =
+          switch (pred.op()) {
+            case LT, LT_EQ -> readUpperBound(pred.ref());
+            case GT, GT_EQ -> readLowerBound(pred.ref());
+            default -> null;
+          };
+
+      return ExpressionUtil.haveDifferentUUIDSigns(
+          bound, pred.asLiteralPredicate().literal().value());
     }
 
     @Override

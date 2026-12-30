@@ -74,6 +74,7 @@ public class InclusiveMetricsEvaluator {
     private Map<Integer, Long> nanCounts = null;
     private Map<Integer, ByteBuffer> lowerBounds = null;
     private Map<Integer, ByteBuffer> upperBounds = null;
+    private boolean mayHaveSignedUUIDBounds = false;
 
     private boolean eval(ContentFile<?> file) {
       if (file.recordCount() == 0) {
@@ -92,8 +93,14 @@ public class InclusiveMetricsEvaluator {
       this.nanCounts = file.nanValueCounts();
       this.lowerBounds = file.lowerBounds();
       this.upperBounds = file.upperBounds();
+      this.mayHaveSignedUUIDBounds = ExpressionUtil.mayHaveSignedUUIDBounds(file);
 
       return ExpressionVisitors.visitEvaluator(expr, this);
+    }
+
+    @Override
+    protected boolean mayHaveSignedUUIDBounds() {
+      return mayHaveSignedUUIDBounds;
     }
 
     @Override

@@ -25,12 +25,14 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.StreamSupport;
+import org.apache.iceberg.ContentFile;
 import org.apache.iceberg.PartitionSpec;
 import org.apache.iceberg.Schema;
 import org.apache.iceberg.Table;
@@ -807,5 +809,24 @@ public class ExpressionUtil {
     return lower != null
         && upper != null
         && Comparators.forType(Types.UUIDType.get()).compare(lower, upper) > 0;
+  }
+
+  /**
+   * Returns true if the UUID bounds of a file may be too narrow because values on one side of the
+   * sign boundary were missed.
+   *
+   * <p>Bounds of files with multiple row groups may have been merged by comparing UUIDs as signed
+   * values. Bounds of a single row group are always correct.
+   */
+  static boolean mayHaveSignedUUIDBounds(ContentFile<?> file) {
+    List<Long> splitOffsets = file.splitOffsets();
+    return splitOffsets == null || splitOffsets.size() != 1;
+  }
+
+  /** Returns true if both values are UUIDs and are on different sides of the sign boundary. */
+  static boolean haveDifferentUUIDSigns(Object left, Object right) {
+    return left instanceof UUID leftUUID
+        && right instanceof UUID rightUUID
+        && (leftUUID.getMostSignificantBits() ^ rightUUID.getMostSignificantBits()) < 0;
   }
 }
