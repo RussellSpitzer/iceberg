@@ -593,6 +593,25 @@ public class TestTypeUtil {
   }
 
   @Test
+  public void testProjectVariantInListAndMap() {
+    Schema schema =
+        new Schema(
+            required(1, "id", Types.IntegerType.get()),
+            optional(2, "list", Types.ListType.ofOptional(3, Types.VariantType.get())),
+            optional(
+                4,
+                "map",
+                Types.MapType.ofOptional(5, 6, Types.StringType.get(), Types.VariantType.get())));
+
+    assertThat(TypeUtil.project(schema, Sets.newHashSet(3)).asStruct())
+        .isEqualTo(new Schema(schema.findField("list")).asStruct());
+    assertThat(TypeUtil.project(schema, Sets.newHashSet(5, 6)).asStruct())
+        .isEqualTo(new Schema(schema.findField("map")).asStruct());
+    assertThat(TypeUtil.selectNot(schema, Sets.newHashSet(1)).asStruct())
+        .isEqualTo(new Schema(schema.findField("list"), schema.findField("map")).asStruct());
+  }
+
+  @Test
   public void testSelectNot() {
     Schema schema =
         new Schema(

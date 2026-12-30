@@ -130,7 +130,7 @@ class PruneColumns extends TypeUtil.SchemaVisitor<Type> {
         return projectList(list, projectedStruct);
       } else {
         Preconditions.checkArgument(
-            list.elementType().isPrimitiveType(),
+            list.elementType().isPrimitiveType() || list.elementType().isVariantType(),
             "Cannot explicitly project List or Map types, List element %s of type %s was selected",
             list.elementId(),
             list.elementType());
@@ -152,7 +152,7 @@ class PruneColumns extends TypeUtil.SchemaVisitor<Type> {
         return projectMap(map, projectedStruct);
       } else {
         Preconditions.checkArgument(
-            map.valueType().isPrimitiveType(),
+            map.valueType().isPrimitiveType() || map.valueType().isVariantType(),
             "Cannot explicitly project List or Map types, Map value %s of type %s was selected",
             map.valueId(),
             map.valueType());
