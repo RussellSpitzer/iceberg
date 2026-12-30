@@ -23,6 +23,8 @@ import java.io.UncheckedIOException;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.apache.iceberg.exceptions.CherrypickAncestorCommitException;
 import org.apache.iceberg.exceptions.ValidationException;
 import org.apache.iceberg.io.CloseableIterable;
@@ -164,6 +166,7 @@ class CherryPickOperation extends MergingSnapshotProducer<CherryPickOperation> {
     // case
     if (!isFastForward(base)) {
       validateNonAncestor(base, cherrypickSnapshot.snapshotId());
+      validateFilesNotInTable(base);
       validateReplacedPartitions(
           base, cherrypickSnapshot.parentId(), replacedPartitions, ops().io());
       WapUtil.validateWapPublish(base, cherrypickSnapshot.snapshotId());
@@ -212,6 +215,44 @@ class CherryPickOperation extends MergingSnapshotProducer<CherryPickOperation> {
     Long ancestorId = lookupAncestorBySourceSnapshot(meta, snapshotId);
     if (ancestorId != null) {
       throw new CherrypickAncestorCommitException(snapshotId, ancestorId);
+    }
+  }
+
+  private void validateFilesNotInTable(TableMetadata base) {
+    if (base.currentSnapshot() == null) {
+      return;
+    }
+
+    Snapshot oldest =
+        SnapshotUtil.oldestAncestorOf(base.currentSnapshot().snapshotId(), base::snapshot);
+    if (oldest.parentId() == null
+        || oldest.sequenceNumber() < cherrypickSnapshot.sequenceNumber()) {
+      // every ancestor that could have published the picked snapshot is still in the history
+      return;
+    }
+
+    Set<String> pickedLocations =
+        addedDataFiles().stream().map(DataFile::location).collect(Collectors.toSet());
+    Iterable<ManifestFile> candidates =
+        Iterables.filter(
+            base.currentSnapshot().dataManifests(ops().io()),
+            manifest -> manifest.sequenceNumber() >= cherrypickSnapshot.sequenceNumber());
+
+    try (CloseableIterable<String> locations =
+        new ParallelIterable<>(
+            Iterables.transform(
+                candidates,
+                manifest -> ManifestFiles.readPaths(manifest, ops().io(), base.specsById())),
+            ThreadPools.getWorkerPool())) {
+      for (String location : locations) {
+        ValidationException.check(
+            !pickedLocations.contains(location),
+            "Cannot cherry-pick snapshot %s: added data file is already in the table: %s",
+            cherrypickSnapshot.snapshotId(),
+            location);
+      }
+    } catch (IOException e) {
+      throw new UncheckedIOException("Failed to validate picked data files", e);
     }
   }
 

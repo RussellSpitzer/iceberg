@@ -24,6 +24,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.apache.iceberg.exceptions.ValidationException;
 import org.apache.iceberg.relocated.com.google.common.collect.Iterables;
+import org.apache.iceberg.util.SnapshotUtil;
 import org.junit.jupiter.api.Test;
 
 public class TestSnapshotManager extends TestBase {
@@ -178,6 +179,82 @@ public class TestSnapshotManager extends TestBase {
         .as("Failed cherry-pick should not change the table state")
         .isEqualTo(lastSnapshotId);
     validateTableFiles(table, FILE_A);
+  }
+
+  @Test
+  public void testCherryPickAppendAfterPickExpired() {
+    table.newAppend().appendFile(FILE_A).commit();
+    table.newAppend().appendFile(FILE_B).stageOnly().commit();
+    long stagedSnapshotId = Iterables.getLast(table.snapshots()).snapshotId();
+    table.manageSnapshots().createBranch("staged", stagedSnapshotId).commit();
+
+    table.newAppend().appendFile(FILE_C).commit();
+    table.manageSnapshots().cherrypick(stagedSnapshotId).commit();
+
+    assertRepeatedPickFailsAfterExpiration(stagedSnapshotId);
+    validateTableFiles(table, FILE_A, FILE_B, FILE_C, FILE_D);
+  }
+
+  @Test
+  public void testCherryPickDynamicOverwriteAfterPickExpired() {
+    table.newReplacePartitions().addFile(REPLACEMENT_FILE_A).stageOnly().commit();
+    long stagedSnapshotId = Iterables.getLast(table.snapshots()).snapshotId();
+    table.manageSnapshots().createBranch("staged", stagedSnapshotId).commit();
+
+    table.newAppend().appendFile(FILE_B).commit();
+    table.manageSnapshots().cherrypick(stagedSnapshotId).commit();
+
+    assertRepeatedPickFailsAfterExpiration(stagedSnapshotId);
+    validateTableFiles(table, REPLACEMENT_FILE_A, FILE_B, FILE_D);
+  }
+
+  @Test
+  public void testCherryPickAfterFastForwardExpired() {
+    table.newAppend().appendFile(FILE_A).commit();
+    table.newAppend().appendFile(FILE_B).stageOnly().commit();
+    long stagedSnapshotId = Iterables.getLast(table.snapshots()).snapshotId();
+    table.manageSnapshots().createBranch("staged", stagedSnapshotId).commit();
+
+    table.manageSnapshots().cherrypick(stagedSnapshotId).commit();
+    assertThat(table.currentSnapshot().snapshotId()).isEqualTo(stagedSnapshotId);
+
+    table.newAppend().appendFile(FILE_C).commit();
+
+    assertRepeatedPickFailsAfterExpiration(stagedSnapshotId);
+    validateTableFiles(table, FILE_A, FILE_B, FILE_C, FILE_D);
+  }
+
+  @Test
+  public void testFirstCherryPickAfterHistoryExpired() {
+    table.newAppend().appendFile(FILE_A).commit();
+    table.newAppend().appendFile(FILE_B).stageOnly().commit();
+    long stagedSnapshotId = Iterables.getLast(table.snapshots()).snapshotId();
+    table.manageSnapshots().createBranch("staged", stagedSnapshotId).commit();
+
+    table.newAppend().appendFile(FILE_C).commit();
+    table.newAppend().appendFile(FILE_D).commit();
+    expireAncestors();
+
+    table.manageSnapshots().cherrypick(stagedSnapshotId).commit();
+    validateTableFiles(table, FILE_A, FILE_B, FILE_C, FILE_D);
+  }
+
+  private void assertRepeatedPickFailsAfterExpiration(long stagedSnapshotId) {
+    table.newAppend().appendFile(FILE_D).commit();
+    expireAncestors();
+    long lastSnapshotId = table.currentSnapshot().snapshotId();
+
+    assertThatThrownBy(() -> table.manageSnapshots().cherrypick(stagedSnapshotId).commit())
+        .isInstanceOf(ValidationException.class)
+        .hasMessageStartingWith(
+            "Cannot cherry-pick snapshot %s: added data file is already in the table",
+            stagedSnapshotId);
+    assertThat(table.currentSnapshot().snapshotId()).isEqualTo(lastSnapshotId);
+  }
+
+  private void expireAncestors() {
+    table.expireSnapshots().expireOlderThan(Long.MAX_VALUE).retainLast(1).commit();
+    assertThat(SnapshotUtil.currentAncestorIds(table)).hasSize(1);
   }
 
   @Test
