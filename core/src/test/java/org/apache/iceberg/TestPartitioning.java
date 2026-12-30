@@ -23,14 +23,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.File;
+import java.io.IOException;
+import org.apache.iceberg.data.GenericRecord;
 import org.apache.iceberg.exceptions.ValidationException;
 import org.apache.iceberg.expressions.Expressions;
+import org.apache.iceberg.io.CloseableIterable;
+import org.apache.iceberg.relocated.com.google.common.collect.Iterables;
 import org.apache.iceberg.types.Types;
 import org.apache.iceberg.types.Types.NestedField;
 import org.apache.iceberg.types.Types.StructType;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 public class TestPartitioning {
 
@@ -525,6 +531,48 @@ public class TestPartitioning {
             .build();
 
     assertThat(table.spec()).isEqualTo(spec);
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {1, 2, 3})
+  public void writeAfterDroppingSourceOfRemovedPartitionFieldInV1(int upgradedFormatVersion)
+      throws IOException {
+    TestTables.TestTable table =
+        TestTables.create(tableDir, "test", SCHEMA, BY_DATA_SPEC, V1_FORMAT_VERSION);
+
+    table.updateSpec().removeField("data").addField("id").commit();
+    table.updateSchema().deleteColumn("data").commit();
+    if (upgradedFormatVersion > V1_FORMAT_VERSION) {
+      table
+          .updateProperties()
+          .set(TableProperties.FORMAT_VERSION, String.valueOf(upgradedFormatVersion))
+          .commit();
+    }
+
+    assertThat(table.spec().fields().get(0).transform().isVoid()).isTrue();
+
+    GenericRecord record = GenericRecord.create(table.schema());
+    record.setField("id", 5);
+    PartitionKey key = new PartitionKey(table.spec(), table.schema());
+    key.partition(record);
+    assertThat(key.get(0, Object.class)).isNull();
+    assertThat(key.get(1, Integer.class)).isEqualTo(5);
+
+    DataFile dataFile =
+        DataFiles.builder(table.spec())
+            .withPath("/path/to/data-a.parquet")
+            .withFileSizeInBytes(10)
+            .withPartition(key)
+            .withRecordCount(1)
+            .build();
+    table.newAppend().appendFile(dataFile).commit();
+
+    try (CloseableIterable<FileScanTask> tasks =
+        table.newScan().filter(Expressions.equal("id", 5)).planFiles()) {
+      StructLike partition = Iterables.getOnlyElement(tasks).file().partition();
+      assertThat(partition.get(0, Object.class)).isNull();
+      assertThat(partition.get(1, Integer.class)).isEqualTo(5);
+    }
   }
 
   @Test

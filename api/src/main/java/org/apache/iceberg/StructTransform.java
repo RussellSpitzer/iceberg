@@ -54,6 +54,11 @@ class StructTransform implements StructLike, Serializable {
     for (int i = 0; i < size; ++i) {
       int sourceFieldId = fieldTransforms.get(i).sourceFieldId();
       Transform<?, ?> transform = fieldTransforms.get(i).transform();
+      if (transform.isVoid()) {
+        // always null, and the source field may have been dropped from the schema
+        continue;
+      }
+
       Accessor<StructLike> accessor = schema.accessorForField(sourceFieldId);
       Preconditions.checkArgument(
           accessor != null, "Cannot build accessor for field: %s", schema.findField(sourceFieldId));
@@ -76,7 +81,7 @@ class StructTransform implements StructLike, Serializable {
   public void wrap(StructLike row) {
     for (int i = 0; i < transformedTuple.length; i += 1) {
       Function<Object, Object> transform = transforms[i];
-      transformedTuple[i] = transform.apply(accessors[i].get(row));
+      transformedTuple[i] = transform != null ? transform.apply(accessors[i].get(row)) : null;
     }
   }
 
