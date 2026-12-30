@@ -369,6 +369,12 @@ ALTER TABLE prod.db.sample DROP COLUMN id;
 ALTER TABLE prod.db.sample DROP COLUMN point.z;
 ```
 
+!!! warning
+    Parquet cannot store a struct without fields. After the last field of a struct is dropped, writing
+    Parquet data files to the table fails with `Cannot write a schema with an empty group` until a field
+    is added to the struct or the struct column itself is dropped. To replace all fields of a struct,
+    add the new fields before dropping the old ones.
+
 !!! warning "Hive Catalog Limitation"
     When using a Hive catalog, dropping a non-last column may fail due to HMS positional schema
     validation. See the earlier Hive Catalog Limitation warning above for details and
