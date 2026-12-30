@@ -32,6 +32,7 @@ import org.apache.iceberg.relocated.com.google.common.base.Preconditions;
 import org.apache.iceberg.relocated.com.google.common.collect.Lists;
 import org.apache.iceberg.spark.SparkReadConf;
 import org.apache.iceberg.types.Types;
+import org.apache.iceberg.util.SnapshotUtil;
 import org.apache.iceberg.util.TableScanUtil;
 import org.apache.spark.api.java.JavaSparkContext;
 import org.apache.spark.broadcast.Broadcast;
@@ -251,14 +252,25 @@ public class SparkMicroBatchStream implements MicroBatchStream, SupportsTriggerA
   public void prepareForTriggerAvailableNow() {
     LOG.info("The streaming query reports to use Trigger.AvailableNow");
 
-    StreamingOffset lastOffset =
-        (StreamingOffset) latestOffset(initialOffset, ReadLimit.allAvailable());
-    // START_OFFSET means that no snapshot matched stream-from-timestamp. A new stream has nothing
-    // to read in this run. A resumed stream continues from its offset and is capped at the latest
-    // snapshot the planner reads, since a cap at a skipped snapshot is never reached.
-    this.noSnapshotMatchedForTriggerAvailableNow = StreamingOffset.START_OFFSET.equals(lastOffset);
-    this.lastOffsetForTriggerAvailableNow =
-        noSnapshotMatchedForTriggerAvailableNow ? planner.latestValidSnapshotOffset() : lastOffset;
+    table.refresh();
+    if (initialSnapshotExpired()) {
+      // The initial snapshot can be expired after the stream has moved past it, so do not plan from
+      // it. Whether the stream can continue only depends on the offset it resumes from.
+      initializePlanner(StreamingOffset.START_OFFSET, null);
+      this.lastOffsetForTriggerAvailableNow = planner.latestValidSnapshotOffset();
+    } else {
+      StreamingOffset lastOffset =
+          (StreamingOffset) latestOffset(initialOffset, ReadLimit.allAvailable());
+      // START_OFFSET means that no snapshot matched stream-from-timestamp. A new stream has nothing
+      // to read in this run. A resumed stream continues from its offset and is capped at the latest
+      // snapshot the planner reads, since a cap at a skipped snapshot is never reached.
+      this.noSnapshotMatchedForTriggerAvailableNow =
+          StreamingOffset.START_OFFSET.equals(lastOffset);
+      this.lastOffsetForTriggerAvailableNow =
+          noSnapshotMatchedForTriggerAvailableNow
+              ? planner.latestValidSnapshotOffset()
+              : lastOffset;
+    }
 
     LOG.info("lastOffset for Trigger.AvailableNow is {}", lastOffsetForTriggerAvailableNow);
 
@@ -267,5 +279,13 @@ public class SparkMicroBatchStream implements MicroBatchStream, SupportsTriggerA
       planner.stop();
       planner = null;
     }
+  }
+
+  // Also true if a later snapshot is expired, which disconnects the initial snapshot from the
+  // current history
+  private boolean initialSnapshotExpired() {
+    return !StreamingOffset.START_OFFSET.equals(initialOffset)
+        && table.currentSnapshot() != null
+        && !SnapshotUtil.isAncestorOf(table, initialOffset.snapshotId());
   }
 }

@@ -922,6 +922,74 @@ public final class TestStructuredStreamingRead3 extends CatalogTestBase {
   }
 
   @Test
+  void availableNowResumesAfterInitialSnapshotExpired() throws Exception {
+    File checkpoint = temp.resolve("checkpoint").toFile();
+    List<SimpleRecord> expected = Lists.newArrayList();
+    appendAndRunAvailableNow(checkpoint, new SimpleRecord(1, "one"), expected);
+    long initialSnapshotId = table.currentSnapshot().snapshotId();
+    appendAndRunAvailableNow(checkpoint, new SimpleRecord(2, "two"), expected);
+
+    table.expireSnapshots().expireSnapshotId(initialSnapshotId).commit();
+
+    // resume without new data, then with new data
+    runAvailableNow(checkpoint);
+    assertThat(recordsReadByStream).containsExactlyInAnyOrderElementsOf(expected);
+    appendAndRunAvailableNow(checkpoint, new SimpleRecord(3, "three"), expected);
+  }
+
+  @Test
+  void availableNowResumesAfterSnapshotBeforeCheckpointExpired() throws Exception {
+    File checkpoint = temp.resolve("checkpoint").toFile();
+    List<SimpleRecord> expected = Lists.newArrayList();
+    appendAndRunAvailableNow(checkpoint, new SimpleRecord(1, "one"), expected);
+    appendAndRunAvailableNow(checkpoint, new SimpleRecord(2, "two"), expected);
+    long secondSnapshotId = table.currentSnapshot().snapshotId();
+    appendAndRunAvailableNow(checkpoint, new SimpleRecord(3, "three"), expected);
+
+    // the initial snapshot is retained, but it is not connected to the current snapshot anymore
+    table.expireSnapshots().expireSnapshotId(secondSnapshotId).commit();
+
+    appendAndRunAvailableNow(checkpoint, new SimpleRecord(4, "four"), expected);
+  }
+
+  @Test
+  void availableNowStopsAtLatestAppendAfterInitialSnapshotExpired() {
+    appendData(List.of(new SimpleRecord(1, "one")));
+    table.refresh();
+    long initialSnapshotId = table.currentSnapshot().snapshotId();
+    SparkMicroBatchStream stream =
+        newMicroBatchStream(ImmutableMap.of(), "available-now-expired-initial-checkpoint");
+    assertThat(((StreamingOffset) stream.initialOffset()).snapshotId())
+        .isEqualTo(initialSnapshotId);
+
+    appendData(List.of(new SimpleRecord(2, "two")));
+    table.refresh();
+    Snapshot committed = table.currentSnapshot();
+    appendData(List.of(new SimpleRecord(3, "three")));
+    table.refresh();
+    Snapshot latestAppend = table.currentSnapshot();
+    table.rewriteManifests().clusterBy(file -> 1).commit();
+    table.expireSnapshots().expireSnapshotId(initialSnapshotId).commit();
+
+    try {
+      stream.prepareForTriggerAvailableNow();
+      appendData(List.of(new SimpleRecord(4, "four")));
+      StreamingOffset committedOffset =
+          new StreamingOffset(
+              committed.snapshotId(), MicroBatchUtils.addedFilesCount(table, committed), false);
+
+      assertThat(stream.latestOffset(committedOffset, stream.getDefaultReadLimit()))
+          .isEqualTo(
+              new StreamingOffset(
+                  latestAppend.snapshotId(),
+                  MicroBatchUtils.addedFilesCount(table, latestAppend),
+                  false));
+    } finally {
+      stream.stop();
+    }
+  }
+
+  @Test
   public void testResumingStreamReadFromCheckpoint() throws Exception {
     File writerCheckpointFolder = temp.resolve("writer-checkpoint-folder").toFile();
     File writerCheckpoint = new File(writerCheckpointFolder, "writer-checkpoint");
@@ -1392,6 +1460,22 @@ public final class TestStructuredStreamingRead3 extends CatalogTestBase {
                   recordsReadByStream.addAll(records);
                 })
         .start();
+  }
+
+  private void appendAndRunAvailableNow(
+      File checkpoint, SimpleRecord record, List<SimpleRecord> expected) throws Exception {
+    appendData(List.of(record));
+    table.refresh();
+    expected.add(record);
+    runAvailableNow(checkpoint);
+    assertThat(recordsReadByStream).containsExactlyInAnyOrderElementsOf(expected);
+  }
+
+  private void runAvailableNow(File checkpoint) throws Exception {
+    // the default of stream-from-timestamp
+    StreamingQuery query =
+        startStreamFromTimestamp(checkpoint, Long.MIN_VALUE, Trigger.AvailableNow());
+    assertThat(query.awaitTermination(Duration.ofMinutes(1).toMillis())).isTrue();
   }
 
   private void awaitRecordsReadByStream(StreamingQuery query, List<SimpleRecord> expected) {
