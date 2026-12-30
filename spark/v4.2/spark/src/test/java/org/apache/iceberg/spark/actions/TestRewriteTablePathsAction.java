@@ -1426,6 +1426,41 @@ public class TestRewriteTablePathsAction extends TestBase {
   }
 
   @Test
+  void rerunWithDeleteFilesInSameStagingLocation() throws Exception {
+    assumeThat(formatVersion)
+        .as("Delete files require format version 2+")
+        .isGreaterThanOrEqualTo(2);
+
+    DataFile dataFile =
+        SnapshotChanges.builderFor(table).build().addedDataFiles().iterator().next();
+    DeleteFile deleteFile =
+        FileHelpers.writeDeleteFile(
+                table,
+                table.io().newOutputFile(table.location() + "/data/deletes.parquet"),
+                Lists.newArrayList(Pair.of(dataFile.location(), 0L)),
+                formatVersion)
+            .first();
+    table.newRowDelta().addDeletes(deleteFile).commit();
+
+    // the rerun has another target, so it must replace the staged delete file, not keep it
+    actions()
+        .rewriteTablePath(table)
+        .stagingLocation(stagingLocation())
+        .rewriteLocationPrefix(table.location(), "file:/another/target")
+        .execute();
+    RewriteTablePath.Result rerun =
+        actions()
+            .rewriteTablePath(table)
+            .stagingLocation(stagingLocation())
+            .rewriteLocationPrefix(table.location(), targetTableLocation())
+            .execute();
+    copyTableFiles(rerun);
+
+    assertEquals(
+        "Rows should match after copy", rows(table.location()), rows(targetTableLocation()));
+  }
+
+  @Test
   public void testPositionDeletesAcrossFiles() throws Exception {
     assumeThat(formatVersion)
         .as("Can't write multiple deletes into a single v3 delete file")

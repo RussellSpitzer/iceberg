@@ -873,6 +873,9 @@ public class RewriteTablePathUtil {
           String.format("Expected delete file %s to start with prefix: %s", path, sourcePrefix));
     }
 
+    Preconditions.checkArgument(
+        !path.equals(outputFile.location()), "Cannot rewrite delete file in place: %s", path);
+
     // DV files (Puffin format for v3+) need special handling to rewrite internal blob metadata
     if (ContentFileUtil.isDV(deleteFile)) {
       return rewriteDVFile(deleteFile, outputFile, io, sourcePrefix, targetPrefix);
@@ -962,7 +965,7 @@ public class RewriteTablePathUtil {
     }
 
     try (PuffinWriter writer =
-        Puffin.write(outputFile).createdBy(IcebergBuild.fullVersion()).build()) {
+        Puffin.write(outputFile).createdBy(IcebergBuild.fullVersion()).overwrite().build()) {
       rewrittenBlobs.forEach(writer::write);
       writer.close();
       return writer.length();

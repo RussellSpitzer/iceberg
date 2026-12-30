@@ -1027,6 +1027,35 @@ public class TestRewriteTablePathUtil extends TestBase {
   }
 
   @Test
+  void rewritePositionDeleteRejectsSourceFileAsOutput() {
+    assumeThat(formatVersion)
+        .as("Path rewriting does not depend on the format version")
+        .isEqualTo(3);
+
+    String path = "/source/table/data/deletes.parquet";
+    DeleteFile deleteFile =
+        FileMetadata.deleteFileBuilder(PartitionSpec.unpartitioned())
+            .ofPositionDeletes()
+            .withPath(path)
+            .withFileSizeInBytes(10)
+            .withRecordCount(1)
+            .build();
+
+    assertThatThrownBy(
+            () ->
+                RewriteTablePathUtil.rewritePositionDelete(
+                    deleteFile,
+                    Files.localOutput(path),
+                    table.io(),
+                    PartitionSpec.unpartitioned(),
+                    "/source/table",
+                    "/target/table",
+                    null))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("Cannot rewrite delete file in place: %s", path);
+  }
+
+  @Test
   void rewritePositionDeleteWith2FieldReader() throws IOException {
     assumeThat(formatVersion)
         .as("Path rewriting does not depend on the format version")
