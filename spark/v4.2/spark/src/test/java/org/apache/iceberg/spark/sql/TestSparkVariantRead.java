@@ -137,6 +137,23 @@ public class TestSparkVariantRead extends TestBase {
 
   @ParameterizedTest
   @ValueSource(booleans = {false, true})
+  public void testVariantInOrcTable(boolean vectorized) {
+    sql("DROP TABLE %s", TABLE);
+    sql(
+        "CREATE TABLE %s (id BIGINT, v VARIANT) USING iceberg "
+            + "TBLPROPERTIES ('format-version'='3', 'write.format.default'='orc', "
+            + "'read.orc.vectorization.enabled'='%s')",
+        TABLE, vectorized);
+
+    sql("INSERT INTO %s SELECT 1, parse_json('{\"a\":1}')", TABLE);
+    sql("INSERT INTO %s VALUES (2, NULL)", TABLE);
+
+    assertThat(sql("SELECT id, to_json(v) FROM %s ORDER BY id", TABLE))
+        .containsExactly(row(1L, "{\"a\":1}"), row(2L, null));
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
   public void testVariantColumnProjectionNoVariant(boolean vectorized) {
     setVectorization(vectorized);
     Dataset<Row> df = spark.table(TABLE).select("id");
