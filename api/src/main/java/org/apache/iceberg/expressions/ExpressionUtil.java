@@ -37,6 +37,7 @@ import org.apache.iceberg.Table;
 import org.apache.iceberg.relocated.com.google.common.collect.ImmutableSet;
 import org.apache.iceberg.relocated.com.google.common.collect.Lists;
 import org.apache.iceberg.transforms.Transforms;
+import org.apache.iceberg.types.Comparators;
 import org.apache.iceberg.types.Type;
 import org.apache.iceberg.types.Types;
 import org.apache.iceberg.util.DateTimeUtil;
@@ -794,5 +795,17 @@ public class ExpressionUtil {
         break;
     }
     return builder.toString();
+  }
+
+  /**
+   * Returns true if both bounds of a UUID column are known and are out of order.
+   *
+   * <p>Bounds may have been produced by comparing UUIDs as signed values. Such bounds are out of
+   * order when the values are on both sides of the sign boundary, and must be treated as unknown.
+   */
+  static boolean hasInvertedUUIDBounds(Object lower, Object upper) {
+    return lower != null
+        && upper != null
+        && Comparators.forType(Types.UUIDType.get()).compare(lower, upper) > 0;
   }
 }

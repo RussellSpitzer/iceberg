@@ -92,6 +92,27 @@ public class ManifestEvaluator {
     }
 
     @Override
+    public <T> Boolean predicate(BoundPredicate<T> pred) {
+      // unary predicates do not use bounds
+      if (!pred.isUnaryPredicate() && hasInvertedBounds(pred.ref())) {
+        return ROWS_MIGHT_MATCH;
+      }
+
+      return super.predicate(pred);
+    }
+
+    private boolean hasInvertedBounds(BoundReference<?> ref) {
+      if (ref.type().typeId() != Type.TypeID.UUID) {
+        return false;
+      }
+
+      PartitionFieldSummary summary = stats.get(Accessors.toPosition(ref.accessor()));
+      return ExpressionUtil.hasInvertedUUIDBounds(
+          Conversions.fromByteBuffer(ref.type(), summary.lowerBound()),
+          Conversions.fromByteBuffer(ref.type(), summary.upperBound()));
+    }
+
+    @Override
     public Boolean alwaysTrue() {
       return ROWS_MIGHT_MATCH; // all rows match
     }

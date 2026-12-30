@@ -22,6 +22,7 @@ import java.nio.ByteBuffer;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.function.IntFunction;
 import org.apache.iceberg.StructLike;
 import org.apache.iceberg.relocated.com.google.common.collect.ImmutableMap;
@@ -46,7 +47,7 @@ public class Comparators {
           .put(Types.TimestampNanoType.withZone(), Comparator.naturalOrder())
           .put(Types.TimestampNanoType.withoutZone(), Comparator.naturalOrder())
           .put(Types.StringType.get(), Comparators.charSequences())
-          .put(Types.UUIDType.get(), Comparator.naturalOrder())
+          .put(Types.UUIDType.get(), UUIDComparator.INSTANCE)
           .put(Types.BinaryType.get(), Comparators.unsignedBytes())
           .put(Types.UnknownType.get(), Comparator.nullsFirst(Comparator.naturalOrder()))
           .buildOrThrow();
@@ -368,6 +369,23 @@ public class Comparators {
 
       // if there are no differences, then the shorter seq is smaller
       return Integer.compare(array1.length, array2.length);
+    }
+  }
+
+  /** Orders UUIDs by their big-endian bytes, unlike {@link UUID#compareTo(UUID)}. */
+  private static class UUIDComparator implements Comparator<UUID> {
+    private static final UUIDComparator INSTANCE = new UUIDComparator();
+
+    private UUIDComparator() {}
+
+    @Override
+    public int compare(UUID left, UUID right) {
+      int cmp = Long.compareUnsigned(left.getMostSignificantBits(), right.getMostSignificantBits());
+      if (cmp != 0) {
+        return cmp;
+      }
+
+      return Long.compareUnsigned(left.getLeastSignificantBits(), right.getLeastSignificantBits());
     }
   }
 

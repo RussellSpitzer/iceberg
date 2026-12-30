@@ -636,7 +636,10 @@ class Literals {
     }
   }
 
-  static class UUIDLiteral extends ComparableLiteral<UUID> {
+  static class UUIDLiteral extends BaseLiteral<UUID> {
+    private static final Comparator<UUID> CMP =
+        Comparators.<UUID>nullsFirst().thenComparing(Comparators.forType(Types.UUIDType.get()));
+
     UUIDLiteral(UUID value) {
       super(value);
     }
@@ -648,6 +651,11 @@ class Literals {
         return (Literal<T>) this;
       }
       return null;
+    }
+
+    @Override
+    public Comparator<UUID> comparator() {
+      return CMP;
     }
 
     @Override

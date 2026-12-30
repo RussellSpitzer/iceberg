@@ -21,6 +21,7 @@ package org.apache.iceberg;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.UUID;
 import java.util.stream.Collectors;
 import org.apache.iceberg.ManifestFile.PartitionFieldSummary;
 import org.apache.iceberg.types.Comparators;
@@ -70,7 +71,17 @@ class PartitionSummary {
 
     private PartitionFieldStats(Type type) {
       this.type = type;
-      this.comparator = Comparators.forType(type.asPrimitiveType());
+      this.comparator = comparator(type);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T> Comparator<T> comparator(Type type) {
+      if (type.typeId() == Type.TypeID.UUID) {
+        // keep signed order because older readers would skip manifests with matching partitions
+        return (Comparator<T>) Comparator.<UUID>naturalOrder();
+      }
+
+      return Comparators.forType(type.asPrimitiveType());
     }
 
     public PartitionFieldSummary toSummary() {

@@ -26,6 +26,7 @@ import org.apache.iceberg.ContentFile;
 import org.apache.iceberg.DataFile;
 import org.apache.iceberg.Schema;
 import org.apache.iceberg.types.Conversions;
+import org.apache.iceberg.types.Type;
 import org.apache.iceberg.types.Types.StructType;
 
 /**
@@ -130,8 +131,17 @@ public class StrictMetricsEvaluator {
       return nanCounts != null && nanCounts.containsKey(id) && nanCounts.get(id) > 0;
     }
 
+    private boolean hasInvertedBounds(BoundReference<?> ref) {
+      return ref.type().typeId() == Type.TypeID.UUID
+          && ExpressionUtil.hasInvertedUUIDBounds(readLowerBound(ref), readUpperBound(ref));
+    }
+
     @Override
     protected <T> T lowerBound(BoundReference<T> ref) {
+      return hasInvertedBounds(ref) ? null : readLowerBound(ref);
+    }
+
+    private <T> T readLowerBound(BoundReference<T> ref) {
       int id = ref.fieldId();
       if (lowerBounds != null && lowerBounds.containsKey(id)) {
         return Conversions.fromByteBuffer(ref.type(), lowerBounds.get(id));
@@ -142,6 +152,10 @@ public class StrictMetricsEvaluator {
 
     @Override
     protected <T> T upperBound(BoundReference<T> ref) {
+      return hasInvertedBounds(ref) ? null : readUpperBound(ref);
+    }
+
+    private <T> T readUpperBound(BoundReference<T> ref) {
       int id = ref.fieldId();
       if (upperBounds != null && upperBounds.containsKey(id)) {
         return Conversions.fromByteBuffer(ref.type(), upperBounds.get(id));

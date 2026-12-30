@@ -100,6 +100,14 @@ public class TestComparators {
         Comparators.forType(Types.UUIDType.get()),
         UUID.fromString("81873e7d-1374-4493-8e1d-9095eff7046c"),
         UUID.fromString("fd02441d-1423-4a3f-8785-c7dd5647e26b"));
+    assertComparesCorrectly(
+        Comparators.forType(Types.UUIDType.get()),
+        UUID.fromString("7fffffff-ffff-ffff-ffff-ffffffffffff"),
+        UUID.fromString("80000000-0000-0000-0000-000000000000"));
+    assertComparesCorrectly(
+        Comparators.forType(Types.UUIDType.get()),
+        UUID.fromString("00000000-0000-0000-7fff-ffffffffffff"),
+        UUID.fromString("00000000-0000-0000-8000-000000000000"));
   }
 
   @Test

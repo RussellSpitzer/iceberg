@@ -36,10 +36,12 @@ import java.util.function.Function;
 import org.apache.iceberg.DeleteFileIndex.EqualityDeletes;
 import org.apache.iceberg.DeleteFileIndex.PositionDeletes;
 import org.apache.iceberg.exceptions.ValidationException;
+import org.apache.iceberg.relocated.com.google.common.collect.ImmutableList;
 import org.apache.iceberg.relocated.com.google.common.collect.ImmutableMap;
 import org.apache.iceberg.relocated.com.google.common.collect.Iterables;
 import org.apache.iceberg.relocated.com.google.common.collect.Lists;
 import org.apache.iceberg.relocated.com.google.common.collect.Sets;
+import org.apache.iceberg.types.Conversions;
 import org.apache.iceberg.types.Types;
 import org.apache.iceberg.util.CharSequenceSet;
 import org.apache.iceberg.util.ContentFileUtil;
@@ -753,5 +755,54 @@ public abstract class DeleteFileIndexTestBase<
     assertThatThrownBy(() -> index.forDataFile(2, FILE_A))
         .isInstanceOf(ValidationException.class)
         .hasMessageContaining("must be greater than or equal to data file sequence number");
+  }
+
+  @Test
+  public void testEqualityDeletesWithUUIDBounds() {
+    UUID low = UUID.fromString("10000000-0000-4000-8000-000000000000");
+    UUID middle = UUID.fromString("60000000-0000-4000-8000-000000000000");
+    UUID high = UUID.fromString("c0000000-0000-4000-8000-000000000000");
+
+    assertThat(uuidEqualityDeletes(low, high, middle)).hasSize(1);
+    assertThat(uuidEqualityDeletes(middle, high, low)).isEmpty();
+    // signed order
+    assertThat(uuidEqualityDeletes(high, low, middle)).hasSize(1);
+  }
+
+  private static DeleteFile[] uuidEqualityDeletes(
+      UUID dataLower, UUID dataUpper, UUID deletedValue) {
+    PartitionSpec spec =
+        PartitionSpec.builderFor(
+                new Schema(Types.NestedField.required(1, "id", Types.UUIDType.get())))
+            .build();
+    DataFile dataFile =
+        DataFiles.builder(spec)
+            .withPath("/path/to/data-uuid.parquet")
+            .withFileSizeInBytes(10)
+            .withMetrics(uuidMetrics(dataLower, dataUpper))
+            .build();
+    DeleteFile deleteFile =
+        FileMetadata.deleteFileBuilder(spec)
+            .ofEqualityDeletes(1)
+            .withPath("/path/to/data-uuid-eq-deletes.parquet")
+            .withFileSizeInBytes(10)
+            .withMetrics(uuidMetrics(deletedValue, deletedValue))
+            .build();
+
+    return DeleteFileIndex.builderFor(ImmutableList.of(withDataSequenceNumber(2, deleteFile)))
+        .specsById(ImmutableMap.of(spec.specId(), spec))
+        .build()
+        .forDataFile(1, dataFile);
+  }
+
+  private static Metrics uuidMetrics(UUID lower, UUID upper) {
+    return new Metrics(
+        10L,
+        null,
+        ImmutableMap.of(1, 10L),
+        ImmutableMap.of(1, 0L),
+        null,
+        ImmutableMap.of(1, Conversions.toByteBuffer(Types.UUIDType.get(), lower)),
+        ImmutableMap.of(1, Conversions.toByteBuffer(Types.UUIDType.get(), upper)));
   }
 }

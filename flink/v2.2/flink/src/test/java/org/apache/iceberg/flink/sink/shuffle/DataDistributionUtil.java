@@ -29,6 +29,8 @@ import java.util.concurrent.ThreadLocalRandom;
 import org.apache.iceberg.SortKey;
 import org.apache.iceberg.relocated.com.google.common.base.Preconditions;
 import org.apache.iceberg.relocated.com.google.common.collect.Maps;
+import org.apache.iceberg.types.Comparators;
+import org.apache.iceberg.types.Types;
 
 public class DataDistributionUtil {
   private DataDistributionUtil() {}
@@ -162,7 +164,7 @@ public class DataDistributionUtil {
       }
     }
 
-    Arrays.sort(reservoir);
+    Arrays.sort(reservoir, Comparators.forType(Types.UUIDType.get()));
     return reservoir;
   }
 
@@ -172,7 +174,7 @@ public class DataDistributionUtil {
     for (int i = 0; i < rangeBoundSize; ++i) {
       rangeBounds[i] = sampledUUIDs[i * step];
     }
-    Arrays.sort(rangeBounds);
+    Arrays.sort(rangeBounds, Comparators.forType(Types.UUIDType.get()));
     return rangeBounds;
   }
 }

@@ -22,6 +22,7 @@ import java.util.Comparator;
 import org.apache.iceberg.DataFile;
 import org.apache.iceberg.types.Comparators;
 import org.apache.iceberg.types.Conversions;
+import org.apache.iceberg.types.Type;
 import org.apache.iceberg.types.Type.PrimitiveType;
 import org.apache.iceberg.types.Types;
 
@@ -44,6 +45,14 @@ public class MinAggregate<T> extends ValueAggregate<T> {
     if (containsNan(file, fieldId)) {
       return false;
     }
+
+    if (type.typeId() == Type.TypeID.UUID
+        && ExpressionUtil.hasInvertedUUIDBounds(
+            Conversions.fromByteBuffer(type, safeGet(file.lowerBounds(), fieldId)),
+            Conversions.fromByteBuffer(type, safeGet(file.upperBounds(), fieldId)))) {
+      return false;
+    }
+
     boolean hasBound = safeContainsKey(file.lowerBounds(), fieldId);
     Long valueCount = safeGet(file.valueCounts(), fieldId);
     Long nullCount = safeGet(file.nullValueCounts(), fieldId);

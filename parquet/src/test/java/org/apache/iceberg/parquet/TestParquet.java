@@ -57,6 +57,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.IntFunction;
 import java.util.stream.Stream;
@@ -81,10 +82,12 @@ import org.apache.iceberg.io.InputFile;
 import org.apache.iceberg.mapping.MappingUtil;
 import org.apache.iceberg.mapping.NameMapping;
 import org.apache.iceberg.relocated.com.google.common.base.Strings;
+import org.apache.iceberg.relocated.com.google.common.collect.ImmutableList;
 import org.apache.iceberg.relocated.com.google.common.collect.ImmutableMap;
 import org.apache.iceberg.relocated.com.google.common.collect.Iterables;
 import org.apache.iceberg.relocated.com.google.common.collect.Lists;
 import org.apache.iceberg.relocated.com.google.common.collect.Maps;
+import org.apache.iceberg.types.Conversions;
 import org.apache.iceberg.types.Types;
 import org.apache.iceberg.types.Types.IntegerType;
 import org.apache.iceberg.util.Pair;
@@ -246,6 +249,42 @@ public class TestParquet {
     assertThat(metrics.nullValueCounts()).isEmpty();
     assertThat(metrics.lowerBounds()).isEmpty();
     assertThat(metrics.upperBounds()).isEmpty();
+  }
+
+  @Test
+  public void testUUIDBoundsFromMultipleRowGroups() throws IOException {
+    Schema schema = new Schema(required(1, "id", Types.UUIDType.get()));
+    List<UUID> ids =
+        ImmutableList.of(
+            UUID.fromString("10000000-0000-4000-8000-000000000000"),
+            UUID.fromString("60000000-0000-4000-8000-000000000000"),
+            UUID.fromString("90000000-0000-4000-8000-000000000000"),
+            UUID.fromString("f0000000-0000-4000-8000-000000000000"));
+
+    File file = createTempFile(temp);
+    FileAppender<Record> appender =
+        Parquet.write(Files.localOutput(file))
+            .schema(schema)
+            .createWriterFunc(GenericParquetWriter::create)
+            .set(PARQUET_ROW_GROUP_SIZE_BYTES, "1")
+            .set(PARQUET_ROW_GROUP_CHECK_MIN_RECORD_COUNT, "1")
+            .set(PARQUET_ROW_GROUP_CHECK_MAX_RECORD_COUNT, "1")
+            .overwrite()
+            .build();
+    try (appender) {
+      for (UUID id : ids) {
+        Record record = org.apache.iceberg.data.GenericRecord.create(schema);
+        record.setField("id", id);
+        appender.add(record);
+      }
+    }
+
+    assertThat(appender.splitOffsets()).hasSizeGreaterThan(1);
+    Metrics metrics = appender.metrics();
+    assertThat(metrics.lowerBounds().get(1))
+        .isEqualTo(Conversions.toByteBuffer(Types.UUIDType.get(), ids.get(0)));
+    assertThat(metrics.upperBounds().get(1))
+        .isEqualTo(Conversions.toByteBuffer(Types.UUIDType.get(), ids.get(3)));
   }
 
   @Test

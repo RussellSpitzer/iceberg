@@ -23,6 +23,7 @@ import java.util.Comparator;
 import java.util.Set;
 import org.apache.iceberg.transforms.Transform;
 import org.apache.iceberg.types.Comparators;
+import org.apache.iceberg.types.Type;
 import org.apache.iceberg.util.NaNUtil;
 
 abstract class InclusiveEvalVisitor extends ExpressionVisitors.BoundVisitor<Boolean> {
@@ -459,6 +460,19 @@ abstract class InclusiveEvalVisitor extends ExpressionVisitors.BoundVisitor<Bool
   }
 
   private <T> T evalLowerBound(Bound<T> term) {
+    return hasInvertedBounds(term) ? null : readLowerBound(term);
+  }
+
+  private <T> T evalUpperBound(Bound<T> term) {
+    return hasInvertedBounds(term) ? null : readUpperBound(term);
+  }
+
+  private <T> boolean hasInvertedBounds(Bound<T> term) {
+    return ((BoundTerm<T>) term).type().typeId() == Type.TypeID.UUID
+        && ExpressionUtil.hasInvertedUUIDBounds(readLowerBound(term), readUpperBound(term));
+  }
+
+  private <T> T readLowerBound(Bound<T> term) {
     if (term instanceof BoundReference) {
       return lowerBound((BoundReference<T>) term);
     } else if (term instanceof BoundTransform) {
@@ -470,7 +484,7 @@ abstract class InclusiveEvalVisitor extends ExpressionVisitors.BoundVisitor<Bool
     }
   }
 
-  private <T> T evalUpperBound(Bound<T> term) {
+  private <T> T readUpperBound(Bound<T> term) {
     if (term instanceof BoundReference) {
       return upperBound((BoundReference<T>) term);
     } else if (term instanceof BoundTransform) {

@@ -331,11 +331,17 @@ class DeleteFileIndex {
     Comparator<T> comparator = Comparators.forType(type);
 
     T dataLower = Conversions.fromByteBuffer(type, dataLowerBuf);
+    T dataUpper = Conversions.fromByteBuffer(type, dataUpperBuf);
+    if (comparator.compare(dataLower, dataUpper) > 0
+        || comparator.compare(deleteLower, deleteUpper) > 0) {
+      // UUID bounds may be out of order if they were produced with a signed comparison
+      return true;
+    }
+
     if (comparator.compare(dataLower, deleteUpper) > 0) {
       return false;
     }
 
-    T dataUpper = Conversions.fromByteBuffer(type, dataUpperBuf);
     if (comparator.compare(deleteLower, dataUpper) > 0) {
       return false;
     }

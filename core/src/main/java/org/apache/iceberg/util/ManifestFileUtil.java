@@ -77,6 +77,11 @@ public class ManifestFileUtil {
         return false;
       }
 
+      if (comparator.compare(lowerBound, upperBound) > 0) {
+        // UUID bounds may be out of order if they were produced with a signed comparison
+        return true;
+      }
+
       T typedValue = javaClass.cast(value);
 
       if (comparator.compare(typedValue, lowerBound) < 0) {

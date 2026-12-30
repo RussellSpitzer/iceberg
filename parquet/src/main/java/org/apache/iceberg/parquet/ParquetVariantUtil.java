@@ -31,6 +31,7 @@ import org.apache.iceberg.expressions.PathUtil;
 import org.apache.iceberg.relocated.com.google.common.base.Preconditions;
 import org.apache.iceberg.relocated.com.google.common.collect.Lists;
 import org.apache.iceberg.types.Comparators;
+import org.apache.iceberg.types.Types.UUIDType;
 import org.apache.iceberg.util.BinaryUtil;
 import org.apache.iceberg.util.UUIDUtil;
 import org.apache.iceberg.util.UnicodeUtil;
@@ -189,6 +190,8 @@ class ParquetVariantUtil {
         return (Comparator<T>) Comparators.unsignedBytes();
       case STRING:
         return (Comparator<T>) Comparators.charSequences();
+      case UUID:
+        return Comparators.forType(UUIDType.get());
       default:
         return (Comparator<T>) Comparator.naturalOrder();
     }
