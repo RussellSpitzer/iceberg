@@ -19,6 +19,7 @@
 package org.apache.iceberg.spark.data;
 
 import static org.apache.iceberg.spark.data.TestHelpers.assertEquals;
+import static org.apache.iceberg.types.Types.NestedField.optional;
 import static org.apache.iceberg.types.Types.NestedField.required;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -30,7 +31,7 @@ import java.util.Iterator;
 import java.util.List;
 import org.apache.iceberg.Files;
 import org.apache.iceberg.Schema;
-import org.apache.iceberg.data.GenericRecord;
+import org.apache.iceberg.data.RandomGenericData;
 import org.apache.iceberg.data.Record;
 import org.apache.iceberg.data.orc.GenericOrcWriter;
 import org.apache.iceberg.io.CloseableIterable;
@@ -38,13 +39,11 @@ import org.apache.iceberg.io.FileAppender;
 import org.apache.iceberg.orc.ORC;
 import org.apache.iceberg.relocated.com.google.common.collect.ImmutableMap;
 import org.apache.iceberg.relocated.com.google.common.collect.Iterators;
+import org.apache.iceberg.relocated.com.google.common.collect.Lists;
 import org.apache.iceberg.spark.data.vectorized.VectorizedSparkOrcReaders;
 import org.apache.iceberg.types.Types;
-import org.apache.iceberg.variants.ShreddedObject;
-import org.apache.iceberg.variants.Variant;
-import org.apache.iceberg.variants.VariantMetadata;
-import org.apache.iceberg.variants.Variants;
 import org.apache.spark.sql.catalyst.InternalRow;
+import org.apache.spark.sql.catalyst.expressions.GenericInternalRow;
 import org.apache.spark.sql.vectorized.ColumnarBatch;
 import org.junit.jupiter.api.Test;
 
@@ -53,6 +52,11 @@ public class TestSparkOrcReader extends AvroDataTestBase {
       new Schema(
           required(100, "id", Types.LongType.get()),
           required(101, "payload", Types.VariantType.get()));
+
+  @Override
+  protected boolean supportsVariant() {
+    return true;
+  }
 
   @Override
   protected void writeAndValidate(Schema schema) throws IOException {
@@ -86,6 +90,11 @@ public class TestSparkOrcReader extends AvroDataTestBase {
       writer.addAll(expected);
     }
 
+    validateRecords(testFile, schema, expected);
+  }
+
+  private void validateRecords(File testFile, Schema schema, Iterable<InternalRow> expected)
+      throws IOException {
     try (CloseableIterable<InternalRow> reader =
         ORC.read(Files.localInput(testFile))
             .project(schema)
@@ -138,58 +147,62 @@ public class TestSparkOrcReader extends AvroDataTestBase {
   }
 
   @Test
-  public void variantIsNotSupported() throws IOException {
-    File testFile = writeVariantOrcFile();
-
-    try (CloseableIterable<InternalRow> reader =
-        ORC.read(Files.localInput(testFile))
-            .project(VARIANT_SCHEMA)
-            .createReaderFunc(readOrcSchema -> new SparkOrcReader(VARIANT_SCHEMA, readOrcSchema))
-            .build()) {
-      assertThatThrownBy(reader::iterator)
-          .isInstanceOf(UnsupportedOperationException.class)
-          .hasMessage("Variant is not supported");
-    }
+  public void variantInNestedTypes() throws IOException {
+    writeAndValidate(
+        new Schema(
+            required(1, "id", Types.LongType.get()),
+            optional(2, "struct", Types.StructType.of(optional(3, "v", Types.VariantType.get()))),
+            optional(4, "list", Types.ListType.ofOptional(5, Types.VariantType.get())),
+            optional(
+                6,
+                "map",
+                Types.MapType.ofOptional(7, 8, Types.StringType.get(), Types.VariantType.get()))));
   }
 
   @Test
-  public void variantIsNotSupportedWhenVectorized() throws IOException {
-    File testFile = writeVariantOrcFile();
-
-    try (CloseableIterable<ColumnarBatch> reader =
-        ORC.read(Files.localInput(testFile))
-            .project(VARIANT_SCHEMA)
-            .createBatchedReaderFunc(
-                readOrcSchema ->
-                    VectorizedSparkOrcReaders.buildReader(
-                        VARIANT_SCHEMA, readOrcSchema, ImmutableMap.of()))
-            .build()) {
-      assertThatThrownBy(reader::iterator)
-          .isInstanceOf(UnsupportedOperationException.class)
-          .hasMessage("Variant is not supported");
-    }
-  }
-
-  private File writeVariantOrcFile() throws IOException {
+  public void variantWrittenByGenericWriter() throws IOException {
+    List<Record> records = RandomGenericData.generate(VARIANT_SCHEMA, 100, 0L);
     File testFile = File.createTempFile("junit", null, temp.toFile());
     assertThat(testFile.delete()).as("Delete should succeed").isTrue();
-
-    VariantMetadata metadata = Variants.metadata("name");
-    ShreddedObject payload = Variants.object(metadata);
-    payload.put("name", Variants.of("alice"));
-
-    GenericRecord record = GenericRecord.create(VARIANT_SCHEMA);
-    record.setField("id", 1L);
-    record.setField("payload", Variant.of(metadata, payload));
 
     try (FileAppender<Record> writer =
         ORC.write(Files.localOutput(testFile))
             .createWriterFunc(GenericOrcWriter::buildWriter)
             .schema(VARIANT_SCHEMA)
             .build()) {
-      writer.add(record);
+      writer.addAll(records);
     }
 
-    return testFile;
+    validateRecords(
+        testFile,
+        VARIANT_SCHEMA,
+        Lists.transform(records, record -> InternalRowConverter.convert(VARIANT_SCHEMA, record)));
+  }
+
+  @Test
+  public void variantMissingFromFile() throws IOException {
+    Schema writeSchema = new Schema(required(100, "id", Types.LongType.get()));
+    Schema readSchema =
+        new Schema(
+            required(100, "id", Types.LongType.get()),
+            optional(101, "payload", Types.VariantType.get()));
+    File testFile = File.createTempFile("junit", null, temp.toFile());
+    assertThat(testFile.delete()).as("Delete should succeed").isTrue();
+
+    try (FileAppender<InternalRow> writer =
+        ORC.write(Files.localOutput(testFile))
+            .createWriterFunc(SparkOrcWriter::new)
+            .schema(writeSchema)
+            .build()) {
+      writer.add(new GenericInternalRow(new Object[] {1L}));
+      writer.add(new GenericInternalRow(new Object[] {2L}));
+    }
+
+    validateRecords(
+        testFile,
+        readSchema,
+        List.of(
+            new GenericInternalRow(new Object[] {1L, null}),
+            new GenericInternalRow(new Object[] {2L, null})));
   }
 }

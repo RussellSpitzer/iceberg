@@ -32,11 +32,13 @@ import org.apache.orc.storage.ql.exec.vector.ColumnVector;
 import org.apache.orc.storage.ql.exec.vector.DecimalColumnVector;
 import org.apache.orc.storage.ql.exec.vector.ListColumnVector;
 import org.apache.orc.storage.ql.exec.vector.MapColumnVector;
+import org.apache.orc.storage.ql.exec.vector.StructColumnVector;
 import org.apache.orc.storage.ql.exec.vector.TimestampColumnVector;
 import org.apache.spark.sql.catalyst.util.ArrayData;
 import org.apache.spark.sql.catalyst.util.MapData;
 import org.apache.spark.sql.types.Decimal;
 import org.apache.spark.unsafe.types.UTF8String;
+import org.apache.spark.unsafe.types.VariantVal;
 
 class SparkOrcValueWriters {
   private SparkOrcValueWriters() {}
@@ -70,6 +72,10 @@ class SparkOrcValueWriters {
     return new MapWriter<>(keyWriter, valueWriter, orcTypes);
   }
 
+  static OrcValueWriter<?> variants() {
+    return VariantWriter.INSTANCE;
+  }
+
   private static class StringWriter implements OrcValueWriter<UTF8String> {
     private static final StringWriter INSTANCE = new StringWriter();
 
@@ -90,6 +96,19 @@ class SparkOrcValueWriters {
       // would then overwrite previous values
       ByteBuffer buffer = UUIDUtil.convertToByteBuffer(UUID.fromString(data.toString()));
       ((BytesColumnVector) output).setRef(rowId, buffer.array(), 0, buffer.array().length);
+    }
+  }
+
+  private static class VariantWriter implements OrcValueWriter<VariantVal> {
+    private static final VariantWriter INSTANCE = new VariantWriter();
+
+    @Override
+    public void nonNullWrite(int rowId, VariantVal variant, ColumnVector output) {
+      StructColumnVector struct = (StructColumnVector) output;
+      byte[] metadata = variant.getMetadata();
+      byte[] value = variant.getValue();
+      ((BytesColumnVector) struct.fields[0]).setRef(rowId, metadata, 0, metadata.length);
+      ((BytesColumnVector) struct.fields[1]).setRef(rowId, value, 0, value.length);
     }
   }
 

@@ -86,9 +86,9 @@ public final class ORCSchemaUtil {
    * The name of the ORC {@link TypeDescription} attribute indicating the Iceberg type corresponding
    * to an ORC struct type.
    */
-  static final String ICEBERG_STRUCT_TYPE_ATTRIBUTE = "iceberg.struct-type";
+  public static final String ICEBERG_STRUCT_TYPE_ATTRIBUTE = "iceberg.struct-type";
 
-  static final String VARIANT = "VARIANT";
+  public static final String VARIANT = "VARIANT";
   static final String VARIANT_METADATA = "metadata";
   static final String VARIANT_VALUE = "value";
 

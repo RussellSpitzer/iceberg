@@ -96,6 +96,15 @@ public class SparkOrcReader implements OrcRowReader<InternalRow> {
     }
 
     @Override
+    public OrcValueReader<?> variant(
+        Types.VariantType iVariant,
+        TypeDescription variant,
+        OrcValueReader<?> metadata,
+        OrcValueReader<?> value) {
+      return SparkOrcValueReaders.variants();
+    }
+
+    @Override
     public OrcValueReader<?> primitive(Type.PrimitiveType iPrimitive, TypeDescription primitive) {
       switch (primitive.getCategory()) {
         case BOOLEAN:

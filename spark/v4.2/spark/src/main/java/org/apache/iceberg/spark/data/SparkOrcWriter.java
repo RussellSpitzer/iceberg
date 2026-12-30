@@ -95,6 +95,15 @@ public class SparkOrcWriter implements OrcRowWriter<InternalRow> {
     }
 
     @Override
+    public OrcValueWriter<?> variant(
+        Types.VariantType iVariant,
+        TypeDescription variant,
+        OrcValueWriter<?> metadata,
+        OrcValueWriter<?> value) {
+      return SparkOrcValueWriters.variants();
+    }
+
+    @Override
     public OrcValueWriter<?> primitive(Type.PrimitiveType iPrimitive, TypeDescription primitive) {
       switch (primitive.getCategory()) {
         case BOOLEAN:
@@ -209,7 +218,12 @@ public class SparkOrcWriter implements OrcRowWriter<InternalRow> {
         fieldGetter = SpecializedGetters::getUTF8String;
         break;
       case STRUCT:
-        fieldGetter = (row, ordinal) -> row.getStruct(ordinal, fieldType.getChildren().size());
+        if (ORCSchemaUtil.VARIANT.equalsIgnoreCase(
+            fieldType.getAttributeValue(ORCSchemaUtil.ICEBERG_STRUCT_TYPE_ATTRIBUTE))) {
+          fieldGetter = SpecializedGetters::getVariant;
+        } else {
+          fieldGetter = (row, ordinal) -> row.getStruct(ordinal, fieldType.getChildren().size());
+        }
         break;
       case LIST:
         fieldGetter = SpecializedGetters::getArray;

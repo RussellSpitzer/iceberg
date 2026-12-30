@@ -118,6 +118,12 @@ public class VectorizedSparkOrcReaders {
     }
 
     @Override
+    public Converter variant(
+        Types.VariantType iVariant, TypeDescription variant, Converter metadata, Converter value) {
+      return new VariantConverter(iVariant);
+    }
+
+    @Override
     public Converter primitive(Type.PrimitiveType iPrimitive, TypeDescription primitive) {
       final OrcValueReader<?> primitiveValueReader;
       switch (primitive.getCategory()) {
@@ -427,6 +433,50 @@ public class VectorizedSparkOrcReaders {
               (int) mapVector.lengths[index]);
         }
       };
+    }
+  }
+
+  private static class VariantConverter implements Converter {
+    private final Types.VariantType variantType;
+
+    private VariantConverter(Types.VariantType variantType) {
+      this.variantType = variantType;
+    }
+
+    @Override
+    public ColumnVector convert(
+        org.apache.orc.storage.ql.exec.vector.ColumnVector vector,
+        int batchSize,
+        long batchOffsetInFile,
+        boolean isSelectedInUse,
+        int[] selected) {
+      StructColumnVector structVector = (StructColumnVector) vector;
+      ColumnVector metadataVector =
+          binaryVector(structVector.fields[0], batchSize, isSelectedInUse, selected);
+      ColumnVector valueVector =
+          binaryVector(structVector.fields[1], batchSize, isSelectedInUse, selected);
+
+      return new BaseOrcColumnVector(variantType, batchSize, vector, isSelectedInUse, selected) {
+        // Spark reads the variant value from child 0 and the metadata from child 1
+        @Override
+        public ColumnVector getChild(int ordinal) {
+          return ordinal == 0 ? valueVector : metadataVector;
+        }
+      };
+    }
+
+    private static ColumnVector binaryVector(
+        org.apache.orc.storage.ql.exec.vector.ColumnVector vector,
+        int batchSize,
+        boolean isSelectedInUse,
+        int[] selected) {
+      return new PrimitiveOrcColumnVector(
+          Types.BinaryType.get(),
+          batchSize,
+          vector,
+          OrcValueReaders.bytes(),
+          isSelectedInUse,
+          selected);
     }
   }
 

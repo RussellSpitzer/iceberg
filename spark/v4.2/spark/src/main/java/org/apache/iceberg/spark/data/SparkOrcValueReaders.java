@@ -34,6 +34,7 @@ import org.apache.orc.storage.ql.exec.vector.ColumnVector;
 import org.apache.orc.storage.ql.exec.vector.DecimalColumnVector;
 import org.apache.orc.storage.ql.exec.vector.ListColumnVector;
 import org.apache.orc.storage.ql.exec.vector.MapColumnVector;
+import org.apache.orc.storage.ql.exec.vector.StructColumnVector;
 import org.apache.orc.storage.ql.exec.vector.TimestampColumnVector;
 import org.apache.orc.storage.serde2.io.HiveDecimalWritable;
 import org.apache.spark.sql.catalyst.InternalRow;
@@ -44,6 +45,7 @@ import org.apache.spark.sql.catalyst.util.GenericArrayData;
 import org.apache.spark.sql.catalyst.util.MapData;
 import org.apache.spark.sql.types.Decimal;
 import org.apache.spark.unsafe.types.UTF8String;
+import org.apache.spark.unsafe.types.VariantVal;
 
 public class SparkOrcValueReaders {
   private SparkOrcValueReaders() {}
@@ -84,6 +86,10 @@ public class SparkOrcValueReaders {
 
   static OrcValueReader<?> map(OrcValueReader<?> keyReader, OrcValueReader<?> valueReader) {
     return new MapReader(keyReader, valueReader);
+  }
+
+  static OrcValueReader<VariantVal> variants() {
+    return VariantReader.INSTANCE;
   }
 
   private static class ArrayReader implements OrcValueReader<ArrayData> {
@@ -167,6 +173,20 @@ public class SparkOrcValueReaders {
       } else {
         struct.setNullAt(pos);
       }
+    }
+  }
+
+  private static class VariantReader implements OrcValueReader<VariantVal> {
+    private static final VariantReader INSTANCE = new VariantReader();
+
+    private VariantReader() {}
+
+    @Override
+    public VariantVal nonNullRead(ColumnVector vector, int row) {
+      StructColumnVector struct = (StructColumnVector) vector;
+      byte[] metadata = OrcValueReaders.bytes().read(struct.fields[0], row);
+      byte[] value = OrcValueReaders.bytes().read(struct.fields[1], row);
+      return new VariantVal(value, metadata);
     }
   }
 
