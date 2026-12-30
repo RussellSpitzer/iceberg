@@ -23,6 +23,7 @@ import static org.apache.iceberg.IsolationLevel.SNAPSHOT;
 
 import java.io.IOException;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.Function;
@@ -55,6 +56,7 @@ import org.apache.iceberg.io.PartitioningWriter;
 import org.apache.iceberg.io.RollingDataWriter;
 import org.apache.iceberg.metrics.InMemoryMetricsReporter;
 import org.apache.iceberg.relocated.com.google.common.base.Preconditions;
+import org.apache.iceberg.relocated.com.google.common.collect.ImmutableList;
 import org.apache.iceberg.relocated.com.google.common.collect.Lists;
 import org.apache.iceberg.spark.CommitMetadata;
 import org.apache.iceberg.spark.FileRewriteCoordinator;
@@ -118,7 +120,7 @@ abstract class SparkWrite extends BaseSparkWrite implements Write, RequiresDistr
   private final Map<String, String> writeProperties;
 
   private boolean cleanupOnAbort = false;
-  private SparkBatchQueryScan insertOnlyMergeScan = null;
+  private List<SparkBatchQueryScan> insertOnlyMergeScans = ImmutableList.of();
   private InMemoryMetricsReporter metricsReporter;
 
   SparkWrite(
@@ -187,9 +189,9 @@ abstract class SparkWrite extends BaseSparkWrite implements Write, RequiresDistr
     return SparkWriteUtil.supportedCustomMetrics();
   }
 
-  // Spark plans MERGE with only NOT MATCHED clauses as an append and doesn't pass the target scan
-  void configureInsertOnlyMerge(SparkBatchQueryScan scan) {
-    this.insertOnlyMergeScan = scan;
+  // Spark plans MERGE with only NOT MATCHED clauses as an append and doesn't pass the target scans
+  void configureInsertOnlyMerge(List<SparkBatchQueryScan> scans) {
+    this.insertOnlyMergeScans = scans;
   }
 
   BatchWrite asBatchAppend() {
@@ -353,7 +355,7 @@ abstract class SparkWrite extends BaseSparkWrite implements Write, RequiresDistr
     public void commit(WriterCommitMessage[] messages, WriteSummary summary) {
       DataFileSet files = files(messages);
 
-      if (insertOnlyMergeScan != null && !files.isEmpty()) {
+      if (!insertOnlyMergeScans.isEmpty() && !files.isEmpty()) {
         commitInsertOnlyMerge(files, summary);
         return;
       }
@@ -377,12 +379,16 @@ abstract class SparkWrite extends BaseSparkWrite implements Write, RequiresDistr
       OverwriteFiles overwriteFiles = table.newOverwrite();
       files.forEach(overwriteFiles::addFile);
 
-      Long scanSnapshotId = insertOnlyMergeScan.snapshotId();
+      // all scans come from the same relation and read the same snapshot but may differ in filters
+      Long scanSnapshotId = insertOnlyMergeScans.get(0).snapshotId();
       if (scanSnapshotId != null) {
         overwriteFiles.validateFromSnapshot(scanSnapshotId);
       }
 
-      Expression conflictDetectionFilter = insertOnlyMergeScan.filter();
+      Expression conflictDetectionFilter =
+          insertOnlyMergeScans.stream()
+              .map(SparkBatchQueryScan::filter)
+              .reduce(Expressions.alwaysFalse(), Expressions::or);
       overwriteFiles.conflictDetectionFilter(conflictDetectionFilter);
       overwriteFiles.validateNoConflictingData();
 

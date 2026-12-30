@@ -1804,6 +1804,37 @@ public abstract class TestMerge extends SparkRowLevelOperationsTestBase {
   }
 
   @Test
+  public void testInsertOnlyMergeWithUnionSource() {
+    createAndInitTable("id INT, dep STRING", "{ \"id\": 0, \"dep\": \"hr\" }");
+
+    // use files as Spark evaluates filters on local data in the optimizer and can't infer others
+    String sourceLocation = temp.resolve("source").toString();
+    spark.createDataset(ImmutableList.of(1, 200), Encoders.INT()).write().parquet(sourceLocation);
+    spark.read().parquet(sourceLocation).createOrReplaceTempView("source");
+
+    registerConcurrentAppend("hr"); // adds ID 100
+
+    // Spark pushes the join into each branch and infers a different target filter for each scan
+    // conflicts must be detected no matter which scan they belong to
+    String smallIds = "SELECT value AS id, 'hr' AS dep FROM source WHERE value < 50";
+    String largeIds =
+        "SELECT value AS id, CAST(append_concurrently(value) AS STRING) AS dep "
+            + "FROM source WHERE value >= 50";
+
+    for (String source :
+        ImmutableList.of(
+            smallIds + " UNION ALL " + largeIds, largeIds + " UNION ALL " + smallIds)) {
+      assertThatThrownBy(
+              () ->
+                  sql(
+                      "MERGE INTO %s t USING (%s) s ON t.id == s.id WHEN NOT MATCHED THEN INSERT *",
+                      commitTarget(), source))
+          .isInstanceOf(ValidationException.class)
+          .hasMessageContaining("Found conflicting files that can contain records matching");
+    }
+  }
+
+  @Test
   public void testInsertOnlyMergeWithSnapshotIsolation() {
     createAndInitTable("id INT, dep STRING", "{ \"id\": 0, \"dep\": \"hr\" }");
     createOrReplaceView("source", "{ \"id\": 1, \"dep\": \"hr\" }");

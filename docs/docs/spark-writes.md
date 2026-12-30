@@ -116,7 +116,7 @@ WHEN NOT MATCHED BY SOURCE THEN UPDATE SET status = 'invalid'
 By default (`write.merge.isolation-level=serializable`), `MERGE INTO` fails if another commit adds data that may match the `ON` condition while the command is running. To let jobs that write to different partitions run concurrently, add a filter on the target partition to the `ON` condition, such as `t.day = '2026-01-01'`. With `snapshot` isolation, concurrently added data is not checked and may result in duplicate rows.
 
 !!! info
-    Commands that only have `WHEN NOT MATCHED` clauses are checked in Spark 4.2 and higher and require [Iceberg SQL extensions](spark-configuration.md#sql-extensions).
+    Commands that only have `WHEN NOT MATCHED` clauses are checked in Spark 4.2 and higher and require [Iceberg SQL extensions](spark-configuration.md#sql-extensions). They are not checked if the target table is cached in Spark (e.g. with `CACHE TABLE`).
 
 #### Snapshot summary
 

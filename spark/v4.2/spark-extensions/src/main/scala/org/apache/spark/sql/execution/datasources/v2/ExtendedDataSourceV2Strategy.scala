@@ -123,12 +123,13 @@ case class ExtendedDataSourceV2Strategy(spark: SparkSession) extends Strategy wi
     // Spark plans MERGE with only NOT MATCHED clauses as an append that isn't aware of the target scan
     // pass the scan to the write for conflict detection and let Spark plan the node
     // there may be no scan if the optimizer removes it as the command doesn't depend on the target
+    // and multiple scans if it pushes the join with the target through a UNION in the source
     case InsertOnlyMerge(target: DataSourceV2Relation, query, Some(write), _) =>
-      query.foreach {
+      val targetScans = query.collect {
         case r: DataSourceV2ScanRelation if r.relation.output.exists(target.outputSet.contains) =>
-          SparkInsertOnlyMergeUtil.configureConflictDetection(write, r.scan)
-        case _ =>
+          r.scan
       }
+      SparkInsertOnlyMergeUtil.configureConflictDetection(write, targetScans.asJava)
       Nil
 
     case OrderAwareCoalesce(numPartitions, coalescer, child) =>
