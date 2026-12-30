@@ -613,6 +613,54 @@ public abstract class DeleteReadTests {
   }
 
   @Test
+  public void testEqualityDeleteFixedColumn() throws IOException {
+    Schema fixedSchema =
+        new Schema(
+            required(1, "id", Types.IntegerType.get()),
+            optional(2, "fixedData", Types.FixedType.ofLength(6)));
+    dropTable(tableName);
+    this.table = createTable(tableName, fixedSchema, PartitionSpec.unpartitioned());
+
+    Record record = GenericRecord.create(table.schema());
+    List<Record> fixedRecords = Lists.newArrayList();
+    for (int i = 0; i < 5; i++) {
+      fixedRecords.add(record.copy("id", i + 200, "fixedData", ("fixed" + i).getBytes()));
+    }
+
+    DataFile fixedDataFile =
+        FileHelpers.writeDataFile(
+            table,
+            Files.localOutput(temp.resolve("junit" + System.nanoTime()).toFile()),
+            fixedRecords);
+    table.newAppend().appendFile(fixedDataFile).commit();
+
+    Schema deleteRowSchema = table.schema().select("fixedData");
+    Record fixedDataDelete = GenericRecord.create(deleteRowSchema);
+    DeleteFile eqDeletes =
+        FileHelpers.writeDeleteFile(
+            table,
+            Files.localOutput(temp.resolve("junit" + System.nanoTime()).toFile()),
+            Lists.newArrayList(
+                fixedDataDelete.copy("fixedData", "fixed0".getBytes()), // id = 200
+                fixedDataDelete.copy("fixedData", "fixed1".getBytes()), // id = 201
+                fixedDataDelete.copy("fixedData", "fixed2".getBytes()) // id = 202
+                ),
+            deleteRowSchema);
+    table.newRowDelta().addDeletes(eqDeletes).commit();
+
+    StructLikeSet expected =
+        selectColumns(rowSetWithoutIds(table, fixedRecords, 200, 201, 202), "id");
+    // fixedData may be added by the reader to apply the eq deletes
+    StructLikeSet actual = rowSet(tableName, table, "id");
+    if (!expectPruned()) {
+      actual = selectColumns(actual, "id");
+    }
+
+    assertThat(actual).as("Table should contain expected rows").isEqualTo(expected);
+    checkDeleteCount(3L);
+  }
+
+  @Test
   public void testEqualityDeleteStructColumn() throws IOException {
     writeOptionalTestDataFile();
 
