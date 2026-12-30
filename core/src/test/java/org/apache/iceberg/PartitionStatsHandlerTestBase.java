@@ -23,6 +23,7 @@ import static org.apache.iceberg.types.Types.NestedField.optional;
 import static org.apache.iceberg.types.Types.NestedField.required;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.math.BigDecimal;
 import java.nio.ByteBuffer;
@@ -330,6 +331,70 @@ public abstract class PartitionStatsHandlerTestBase extends PartitionStatisticsT
     // stats must be decremented to zero as all the files removed from table.
     assertThat(testTable.newPartitionStatisticsScan().scan())
         .allMatch(s -> (s.dataRecordCount() == 0 && s.dataFileCount() == 0));
+  }
+
+  @Test
+  public void testIncrementalComputeAfterRemovingPartitionField() throws Exception {
+    Table testTable =
+        TestTables.create(tempDir, "removed_field", SCHEMA, SPEC, 2, fileFormatProperty);
+    testTable.updateSpec().removeField("c2").commit();
+
+    DataFile fileA1 = FileGenerationUtil.generateDataFile(testTable, TestHelpers.Row.of("A"));
+    DataFile fileA2 = FileGenerationUtil.generateDataFile(testTable, TestHelpers.Row.of("A"));
+    DataFile fileB = FileGenerationUtil.generateDataFile(testTable, TestHelpers.Row.of("B"));
+    DataFile fileC = FileGenerationUtil.generateDataFile(testTable, TestHelpers.Row.of("C"));
+    testTable.newAppend().appendFile(fileA1).appendFile(fileB).appendFile(fileC).commit();
+    computeAndCommitStats(testTable);
+
+    testTable.newAppend().appendFile(fileA2).commit();
+    testTable.newDelete().deleteFile(fileB).commit();
+    computeAndCommitStats(testTable);
+
+    assertThat(readStats(testTable))
+        .extracting(
+            stats -> stats.partition().get(1, CharSequence.class).toString(),
+            PartitionStatistics::dataFileCount,
+            PartitionStatistics::dataRecordCount)
+        .containsExactly(
+            tuple("A", 2, fileA1.recordCount() + fileA2.recordCount()),
+            tuple("B", 0, 0L),
+            tuple("C", 1, fileC.recordCount()));
+  }
+
+  @Test
+  public void testFullComputeFallbackAfterDroppingPartitionSourceColumn() throws Exception {
+    Table testTable =
+        TestTables.create(tempDir, "dropped_source", SCHEMA, SPEC, 2, fileFormatProperty);
+    DataFile file1 = FileGenerationUtil.generateDataFile(testTable, TestHelpers.Row.of("x", "A"));
+    DataFile file2 = FileGenerationUtil.generateDataFile(testTable, TestHelpers.Row.of("y", "A"));
+    testTable.newAppend().appendFile(file1).appendFile(file2).commit();
+    computeAndCommitStats(testTable);
+
+    testTable.updateSpec().removeField("c2").addField("c1").commit();
+    testTable.updateSchema().deleteColumn("c2").commit();
+    DataFile file3 = FileGenerationUtil.generateDataFile(testTable, TestHelpers.Row.of("A", 1));
+    testTable.newAppend().appendFile(file3).commit();
+    computeAndCommitStats(testTable);
+
+    assertThat(readStats(testTable))
+        .extracting(PartitionStatistics::specId, PartitionStatistics::dataRecordCount)
+        .containsExactlyInAnyOrder(
+            tuple(file1.specId(), file1.recordCount()),
+            tuple(file2.specId(), file2.recordCount()),
+            tuple(file3.specId(), file3.recordCount()));
+  }
+
+  private static void computeAndCommitStats(Table table) throws Exception {
+    table
+        .updatePartitionStatistics()
+        .setPartitionStatistics(PartitionStatsHandler.computeAndWriteStatsFile(table))
+        .commit();
+  }
+
+  private static List<PartitionStatistics> readStats(Table table) throws Exception {
+    try (CloseableIterable<PartitionStatistics> stats = table.newPartitionStatisticsScan().scan()) {
+      return Lists.newArrayList(stats);
+    }
   }
 
   @Test

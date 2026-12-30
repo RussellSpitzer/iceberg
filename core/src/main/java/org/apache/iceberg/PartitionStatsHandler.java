@@ -40,12 +40,14 @@ import org.apache.iceberg.io.OutputFile;
 import org.apache.iceberg.relocated.com.google.common.annotations.VisibleForTesting;
 import org.apache.iceberg.relocated.com.google.common.base.Preconditions;
 import org.apache.iceberg.relocated.com.google.common.collect.Lists;
+import org.apache.iceberg.relocated.com.google.common.collect.Maps;
 import org.apache.iceberg.types.Comparators;
 import org.apache.iceberg.types.Types.StructType;
 import org.apache.iceberg.util.Pair;
 import org.apache.iceberg.util.PartitionMap;
 import org.apache.iceberg.util.PartitionUtil;
 import org.apache.iceberg.util.SnapshotUtil;
+import org.apache.iceberg.util.StructProjection;
 import org.apache.iceberg.util.Tasks;
 import org.apache.iceberg.util.ThreadPools;
 import org.slf4j.Logger;
@@ -120,7 +122,7 @@ public class PartitionStatsHandler {
         stats = computeAndMergeStatsIncremental(table, snapshot, statisticsFile.snapshotId());
       } catch (InvalidStatsFileException exception) {
         LOG.warn(
-            "Using full compute as previous statistics file is corrupted for incremental compute.");
+            "Using full compute as previous statistics file is unusable for incremental compute.");
         stats =
             computeStats(table, snapshot.allManifests(table.io()), false /* incremental */)
                 .values();
@@ -182,12 +184,21 @@ public class PartitionStatsHandler {
 
   private static Collection<PartitionStatistics> computeAndMergeStatsIncremental(
       Table table, Snapshot snapshot, long lastSnapshotWithStats) {
+    StructType partitionType = Partitioning.partitionType(table);
+    Map<Integer, StructProjection> specProjections = Maps.newHashMap();
     PartitionMap<PartitionStatistics> statsMap = PartitionMap.create(table.specs());
     try (CloseableIterable<PartitionStatistics> oldStats =
         table.newPartitionStatisticsScan().useSnapshot(lastSnapshotWithStats).scan()) {
-      oldStats.forEach(
-          partitionStats ->
-              statsMap.put(partitionStats.specId(), partitionStats.partition(), partitionStats));
+      for (PartitionStatistics stats : oldStats) {
+        // not possible for specs with a dropped source column, which requires a full compute
+        StructProjection specProjection =
+            specProjections.computeIfAbsent(
+                stats.specId(),
+                specId ->
+                    StructProjection.create(
+                        partitionType, table.specs().get(specId).partitionType()));
+        statsMap.put(stats.specId(), specProjection.copyFor(stats.partition()), stats);
+      }
     } catch (Exception exception) {
       throw new InvalidStatsFileException(exception);
     }
