@@ -24,7 +24,9 @@ import static org.assertj.core.api.Assumptions.assumeThat;
 
 import java.util.List;
 import java.util.Map;
+import org.apache.iceberg.DataOperations;
 import org.apache.iceberg.RowLevelOperationMode;
+import org.apache.iceberg.Snapshot;
 import org.apache.iceberg.SnapshotSummary;
 import org.apache.iceberg.Table;
 import org.apache.iceberg.TableProperties;
@@ -33,6 +35,8 @@ import org.apache.iceberg.relocated.com.google.common.collect.ImmutableList;
 import org.apache.iceberg.relocated.com.google.common.collect.ImmutableMap;
 import org.apache.iceberg.relocated.com.google.common.collect.Lists;
 import org.apache.iceberg.spark.CatalogTestBase;
+import org.apache.iceberg.spark.CommitMetadata;
+import org.apache.iceberg.spark.SparkSQLProperties;
 import org.apache.iceberg.spark.source.SimpleRecord;
 import org.apache.spark.sql.Dataset;
 import org.apache.spark.sql.Row;
@@ -200,6 +204,37 @@ public class TestDeleteFrom extends CatalogTestBase {
         "Should have expected rows",
         ImmutableList.of(),
         sql("SELECT * FROM %s ORDER BY id", tableName));
+  }
+
+  @Test
+  public void testMetadataDeleteAppliesSessionSnapshotProperties() {
+    sql("CREATE TABLE %s (id bigint, data string) USING iceberg %s", tableName, tableProperties());
+    sql("INSERT INTO TABLE %s VALUES (1, 'a')", tableName);
+
+    withSQLConf(
+        ImmutableMap.of(SparkSQLProperties.SNAPSHOT_PROPERTY_PREFIX + "key", "session-value"),
+        () -> sql("DELETE FROM %s WHERE id = 1", tableName));
+
+    Snapshot snapshot = validationCatalog.loadTable(tableIdent).currentSnapshot();
+    assertThat(snapshot.operation()).isEqualTo(DataOperations.DELETE);
+    assertThat(snapshot.summary()).containsEntry("key", "session-value");
+  }
+
+  @Test
+  public void testCommitMetadataOverridesSessionSnapshotPropertiesInMetadataDelete() {
+    sql("CREATE TABLE %s (id bigint, data string) USING iceberg %s", tableName, tableProperties());
+    sql("INSERT INTO TABLE %s VALUES (1, 'a')", tableName);
+
+    withSQLConf(
+        ImmutableMap.of(SparkSQLProperties.SNAPSHOT_PROPERTY_PREFIX + "key", "session-value"),
+        () ->
+            CommitMetadata.withCommitProperties(
+                ImmutableMap.of("key", "commit-value"),
+                () -> sql("DELETE FROM %s WHERE id = 1", tableName),
+                RuntimeException.class));
+
+    Snapshot snapshot = validationCatalog.loadTable(tableIdent).currentSnapshot();
+    assertThat(snapshot.summary()).containsEntry("key", "commit-value");
   }
 
   @Test

@@ -293,6 +293,8 @@ public class SparkTable extends BaseSparkTable
             .set("spark.app.id", spark().sparkContext().applicationId())
             .deleteFromRowFilter(deleteExpr);
 
+    SparkUtil.sessionSnapshotProperties(spark()).forEach(deleteFiles::set);
+
     String writeBranch =
         SparkTableUtil.determineWriteBranch(
             spark(), table(), branch, CaseInsensitiveStringMap.empty());
