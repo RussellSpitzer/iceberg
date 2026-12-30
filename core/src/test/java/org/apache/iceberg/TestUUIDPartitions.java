@@ -54,7 +54,7 @@ class TestUUIDPartitions {
   @ParameterizedTest
   @FieldSource("org.apache.iceberg.TestHelpers#V3_AND_BELOW")
   void filterPartitions(int formatVersion) throws IOException {
-    Table table = createTable(formatVersion);
+    Table table = createTable(formatVersion, LOW, MIDDLE, HIGH);
 
     for (UUID value : ImmutableList.of(LOW, MIDDLE, HIGH)) {
       assertThat(scan(table, Expressions.equal("id", value))).containsExactly(value);
@@ -69,7 +69,7 @@ class TestUUIDPartitions {
   @ParameterizedTest
   @FieldSource("org.apache.iceberg.TestHelpers#V3_AND_BELOW")
   void deletePartitionFile(int formatVersion) throws IOException {
-    Table table = createTable(formatVersion);
+    Table table = createTable(formatVersion, LOW, MIDDLE, HIGH);
 
     table.newDelete().deleteFile(file(HIGH)).commit();
 
@@ -79,7 +79,7 @@ class TestUUIDPartitions {
   @ParameterizedTest
   @FieldSource("org.apache.iceberg.TestHelpers#V3_AND_BELOW")
   void summaryIsReadableWithSignedOrder(int formatVersion) {
-    Table table = createTable(formatVersion);
+    Table table = createTable(formatVersion, LOW, MIDDLE, HIGH);
 
     ManifestFile manifest = table.currentSnapshot().allManifests(table.io()).get(0);
     ManifestFile.PartitionFieldSummary summary = manifest.partitions().get(0);
@@ -90,14 +90,37 @@ class TestUUIDPartitions {
     assertThat(ImmutableList.of(LOW, MIDDLE, HIGH)).allMatch(id -> upper.compareTo(id) >= 0);
   }
 
-  private Table createTable(int formatVersion) {
+  @ParameterizedTest
+  @FieldSource("org.apache.iceberg.TestHelpers#V3_AND_BELOW")
+  void partitionsWithSameHighBits(int formatVersion) throws IOException {
+    UUID first = new UUID(1L, 5L);
+    UUID second = new UUID(1L, 0xF000000000000000L);
+    UUID third = new UUID(2L, 0x8000000000000001L);
+    UUID fourth = new UUID(2L, 7L);
+    Table table = createTable(formatVersion, first, second, third, fourth);
+
+    for (UUID value : ImmutableList.of(first, second, third, fourth)) {
+      assertThat(scan(table, Expressions.equal("id", value))).containsExactly(value);
+      assertThat(scan(table, Expressions.in("id", value, LOW))).containsExactly(value);
+    }
+
+    assertThat(scan(table, Expressions.lessThan("id", second))).containsExactly(first);
+    assertThat(scan(table, Expressions.lessThanOrEqual("id", first))).containsExactly(first);
+    assertThat(scan(table, Expressions.greaterThan("id", fourth))).containsExactly(third);
+    assertThat(scan(table, Expressions.greaterThanOrEqual("id", third))).containsExactly(third);
+
+    table.newDelete().deleteFile(file(first)).deleteFile(file(third)).commit();
+    assertThat(scan(table, Expressions.alwaysTrue())).containsExactlyInAnyOrder(second, fourth);
+  }
+
+  private Table createTable(int formatVersion, UUID... ids) {
     Table table = TestTables.create(tableDir, "uuids", SCHEMA, SPEC, formatVersion);
-    table
-        .newAppend()
-        .appendFile(file(LOW))
-        .appendFile(file(MIDDLE))
-        .appendFile(file(HIGH))
-        .commit();
+    AppendFiles append = table.newAppend();
+    for (UUID id : ids) {
+      append.appendFile(file(id));
+    }
+
+    append.commit();
     return table;
   }
 

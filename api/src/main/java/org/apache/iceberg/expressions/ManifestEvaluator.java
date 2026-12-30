@@ -25,6 +25,7 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import org.apache.iceberg.Accessors;
 import org.apache.iceberg.ManifestFile;
 import org.apache.iceberg.ManifestFile.PartitionFieldSummary;
@@ -99,6 +100,19 @@ public class ManifestEvaluator {
       }
 
       return super.predicate(pred);
+    }
+
+    // the low bits of UUID bounds are not reliable because bounds may be written in signed order
+    @SuppressWarnings("unchecked")
+    private <T> T lowerBound(BoundReference<T> ref, ByteBuffer bound) {
+      T lower = Conversions.fromByteBuffer(ref.type(), bound);
+      return lower instanceof UUID uuid ? (T) new UUID(uuid.getMostSignificantBits(), 0L) : lower;
+    }
+
+    @SuppressWarnings("unchecked")
+    private <T> T upperBound(BoundReference<T> ref, ByteBuffer bound) {
+      T upper = Conversions.fromByteBuffer(ref.type(), bound);
+      return upper instanceof UUID uuid ? (T) new UUID(uuid.getMostSignificantBits(), -1L) : upper;
     }
 
     private boolean hasInvertedBounds(BoundReference<?> ref) {
@@ -198,7 +212,7 @@ public class ManifestEvaluator {
         return ROWS_CANNOT_MATCH; // values are all null
       }
 
-      T lower = Conversions.fromByteBuffer(ref.type(), lowerBound);
+      T lower = lowerBound(ref, lowerBound);
 
       int cmp = lit.comparator().compare(lower, lit.value());
       if (cmp >= 0) {
@@ -216,7 +230,7 @@ public class ManifestEvaluator {
         return ROWS_CANNOT_MATCH; // values are all null
       }
 
-      T lower = Conversions.fromByteBuffer(ref.type(), lowerBound);
+      T lower = lowerBound(ref, lowerBound);
 
       int cmp = lit.comparator().compare(lower, lit.value());
       if (cmp > 0) {
@@ -234,7 +248,7 @@ public class ManifestEvaluator {
         return ROWS_CANNOT_MATCH; // values are all null
       }
 
-      T upper = Conversions.fromByteBuffer(ref.type(), upperBound);
+      T upper = upperBound(ref, upperBound);
 
       int cmp = lit.comparator().compare(upper, lit.value());
       if (cmp <= 0) {
@@ -252,7 +266,7 @@ public class ManifestEvaluator {
         return ROWS_CANNOT_MATCH; // values are all null
       }
 
-      T upper = Conversions.fromByteBuffer(ref.type(), upperBound);
+      T upper = upperBound(ref, upperBound);
 
       int cmp = lit.comparator().compare(upper, lit.value());
       if (cmp < 0) {
@@ -270,13 +284,13 @@ public class ManifestEvaluator {
         return ROWS_CANNOT_MATCH; // values are all null and literal cannot contain null
       }
 
-      T lower = Conversions.fromByteBuffer(ref.type(), fieldStats.lowerBound());
+      T lower = lowerBound(ref, fieldStats.lowerBound());
       int cmp = lit.comparator().compare(lower, lit.value());
       if (cmp > 0) {
         return ROWS_CANNOT_MATCH;
       }
 
-      T upper = Conversions.fromByteBuffer(ref.type(), fieldStats.upperBound());
+      T upper = upperBound(ref, fieldStats.upperBound());
       cmp = lit.comparator().compare(upper, lit.value());
       if (cmp < 0) {
         return ROWS_CANNOT_MATCH;
@@ -315,8 +329,8 @@ public class ManifestEvaluator {
         return ROWS_MIGHT_MATCH;
       }
 
-      T lower = Conversions.fromByteBuffer(ref.type(), fieldStats.lowerBound());
-      T upper = Conversions.fromByteBuffer(ref.type(), fieldStats.upperBound());
+      T lower = lowerBound(ref, fieldStats.lowerBound());
+      T upper = upperBound(ref, fieldStats.upperBound());
 
       // rows might match if any literal falls within the manifest's [lower, upper] bounds
       for (T literal : literals) {

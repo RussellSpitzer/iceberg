@@ -21,6 +21,7 @@ package org.apache.iceberg.util;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.function.Function;
 import org.apache.iceberg.ManifestFile;
 import org.apache.iceberg.PartitionSpec;
@@ -46,12 +47,23 @@ public class ManifestFileUtil {
     @SuppressWarnings("unchecked")
     FieldSummary(Type.PrimitiveType primitive, ManifestFile.PartitionFieldSummary summary) {
       this.type = primitive;
-      this.comparator = Comparators.forType(primitive);
+      this.comparator = comparator(primitive);
       this.javaClass = (Class<T>) primitive.typeId().javaClass();
       this.lowerBound = Conversions.fromByteBuffer(primitive, summary.lowerBound());
       this.upperBound = Conversions.fromByteBuffer(primitive, summary.upperBound());
       this.containsNull = summary.containsNull();
       this.containsNaN = summary.containsNaN() == null ? true : summary.containsNaN();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T> Comparator<T> comparator(Type.PrimitiveType type) {
+      if (type.typeId() == Type.TypeID.UUID) {
+        // the low bits of the bounds are not reliable because they may be written in signed order
+        return (Comparator<T>)
+            Comparator.comparing(UUID::getMostSignificantBits, Long::compareUnsigned);
+      }
+
+      return Comparators.forType(type);
     }
 
     boolean canContain(Object value) {
