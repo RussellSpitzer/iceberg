@@ -50,8 +50,10 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.apache.iceberg.AppendFiles;
 import org.apache.iceberg.DataFile;
+import org.apache.iceberg.DataOperations;
 import org.apache.iceberg.DistributionMode;
 import org.apache.iceberg.FileFormat;
 import org.apache.iceberg.RowLevelOperationMode;
@@ -74,15 +76,19 @@ import org.apache.spark.sql.AnalysisException;
 import org.apache.spark.sql.Dataset;
 import org.apache.spark.sql.Encoders;
 import org.apache.spark.sql.Row;
+import org.apache.spark.sql.api.java.UDF1;
 import org.apache.spark.sql.catalyst.analysis.NoSuchTableException;
 import org.apache.spark.sql.execution.SparkPlan;
 import org.apache.spark.sql.internal.SQLConf;
+import org.apache.spark.sql.types.DataTypes;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 public abstract class TestMerge extends SparkRowLevelOperationsTestBase {
+
+  private static final AtomicReference<Runnable> CONCURRENT_ACTION = new AtomicReference<>();
 
   @BeforeAll
   public static void setupSparkConf() {
@@ -1729,6 +1735,124 @@ public abstract class TestMerge extends SparkRowLevelOperationsTestBase {
 
     executorService.shutdown();
     assertThat(executorService.awaitTermination(2, TimeUnit.MINUTES)).as("Timeout").isTrue();
+  }
+
+  @Test
+  public void testInsertOnlyMergeWithSerializableIsolation() {
+    createAndInitTable("id INT, dep STRING", "{ \"id\": 0, \"dep\": \"hr\" }");
+    createOrReplaceView("source", "{ \"id\": 1, \"dep\": \"hr\" }");
+    sql(
+        "ALTER TABLE %s SET TBLPROPERTIES('%s' '%s')",
+        tableName, MERGE_ISOLATION_LEVEL, "serializable");
+
+    registerConcurrentAppend("hr");
+
+    assertThatThrownBy(() -> insertOnlyMerge("t.id == s.id"))
+        .isInstanceOf(ValidationException.class)
+        .hasMessageContaining("Found conflicting files that can contain records matching");
+    assertThatThrownBy(() -> insertOnlyMerge("t.id == s.id AND t.dep = 'hr'"))
+        .isInstanceOf(ValidationException.class)
+        .hasMessageContaining("Found conflicting files that can contain records matching");
+    assertThatThrownBy(
+            () ->
+                sql(
+                    "MERGE INTO %s t USING (SELECT append_concurrently(CAST(id AS INT)) AS id, dep FROM source) s "
+                        + "ON t.id == s.id "
+                        + "WHEN NOT MATCHED AND s.dep = 'x' THEN INSERT (id) VALUES (s.id) "
+                        + "WHEN NOT MATCHED THEN INSERT *",
+                    commitTarget()))
+        .isInstanceOf(ValidationException.class)
+        .hasMessageContaining("Found conflicting files that can contain records matching");
+
+    assertEquals(
+        "Should only have concurrently added rows",
+        ImmutableList.of(row(0, "hr"), row(100, "hr"), row(100, "hr"), row(100, "hr")),
+        sql("SELECT * FROM %s ORDER BY id", selectTarget()));
+  }
+
+  @Test
+  public void testInsertOnlyMergeIgnoresUnrelatedConcurrentAppend() {
+    createAndInitTable("id INT, dep STRING", "{ \"id\": 0, \"dep\": \"hr\" }");
+    createOrReplaceView("source", "{ \"id\": 1, \"dep\": \"hr\" }");
+
+    registerConcurrentAppend("software");
+
+    insertOnlyMerge("t.id == s.id AND t.dep = 'hr'");
+
+    assertEquals(
+        "Should have rows from both commits",
+        ImmutableList.of(row(0, "hr"), row(1, "hr"), row(100, "software")),
+        sql("SELECT * FROM %s ORDER BY id", selectTarget()));
+
+    Table table = validationCatalog.loadTable(tableIdent);
+    Snapshot snapshot = SnapshotUtil.latestSnapshot(table, branch);
+    assertThat(snapshot.operation()).isEqualTo(DataOperations.APPEND);
+  }
+
+  @Test
+  public void testInsertOnlyMergeIntoEmptyTargetWithoutTargetColumnsInCondition() {
+    createAndInitTable("id INT, dep STRING");
+    createBranchIfNeeded();
+    createOrReplaceView("source", "{ \"id\": 1, \"dep\": \"hr\" }");
+
+    registerConcurrentAppend("hr");
+
+    // the scan doesn't project any columns but the result depends on whether the target is empty
+    assertThatThrownBy(() -> insertOnlyMerge("true"))
+        .isInstanceOf(ValidationException.class)
+        .hasMessageContaining("Found conflicting files that can contain records matching");
+  }
+
+  @Test
+  public void testInsertOnlyMergeWithSnapshotIsolation() {
+    createAndInitTable("id INT, dep STRING", "{ \"id\": 0, \"dep\": \"hr\" }");
+    createOrReplaceView("source", "{ \"id\": 1, \"dep\": \"hr\" }");
+    sql(
+        "ALTER TABLE %s SET TBLPROPERTIES('%s' '%s')",
+        tableName, MERGE_ISOLATION_LEVEL, "snapshot");
+
+    registerConcurrentAppend("hr");
+
+    insertOnlyMerge("t.id == s.id");
+
+    assertEquals(
+        "Should have rows from both commits",
+        ImmutableList.of(row(0, "hr"), row(1, "hr"), row(100, "hr")),
+        sql("SELECT * FROM %s ORDER BY id", selectTarget()));
+  }
+
+  private void insertOnlyMerge(String cond) {
+    sql(
+        "MERGE INTO %s t USING (SELECT append_concurrently(CAST(id AS INT)) AS id, dep FROM source) s "
+            + "ON %s "
+            + "WHEN NOT MATCHED THEN INSERT *",
+        commitTarget(), cond);
+  }
+
+  // registers a function that commits to the target while MERGE is running
+  private void registerConcurrentAppend(String dep) {
+    // keep the action in a static field as the function must be serializable
+    CONCURRENT_ACTION.set(
+        () -> {
+          // load the table via the validation catalog to use another table instance
+          Table table = validationCatalog.loadTable(tableIdent);
+          GenericRecord record = GenericRecord.create(table.schema());
+          record.set(0, 100); // id
+          record.set(1, dep); // dep
+          DataFile dataFile = writeDataFile(table, ImmutableList.of(record));
+          AppendFiles append = table.newFastAppend().appendFile(dataFile);
+          if (branch != null) {
+            append.toBranch(branch);
+          }
+          append.commit();
+        });
+
+    UDF1<Integer, Integer> func =
+        id -> {
+          CONCURRENT_ACTION.get().run();
+          return id;
+        };
+    spark.udf().register("append_concurrently", func, DataTypes.IntegerType);
   }
 
   @Test

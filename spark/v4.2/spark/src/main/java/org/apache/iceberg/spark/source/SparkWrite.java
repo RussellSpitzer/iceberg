@@ -118,6 +118,7 @@ abstract class SparkWrite extends BaseSparkWrite implements Write, RequiresDistr
   private final Map<String, String> writeProperties;
 
   private boolean cleanupOnAbort = false;
+  private SparkBatchQueryScan insertOnlyMergeScan = null;
   private InMemoryMetricsReporter metricsReporter;
 
   SparkWrite(
@@ -184,6 +185,11 @@ abstract class SparkWrite extends BaseSparkWrite implements Write, RequiresDistr
   @Override
   public CustomMetric[] supportedCustomMetrics() {
     return SparkWriteUtil.supportedCustomMetrics();
+  }
+
+  // Spark plans MERGE with only NOT MATCHED clauses as an append and doesn't pass the target scan
+  void configureInsertOnlyMerge(SparkBatchQueryScan scan) {
+    this.insertOnlyMergeScan = scan;
   }
 
   BatchWrite asBatchAppend() {
@@ -345,16 +351,49 @@ abstract class SparkWrite extends BaseSparkWrite implements Write, RequiresDistr
 
     @Override
     public void commit(WriterCommitMessage[] messages, WriteSummary summary) {
+      DataFileSet files = files(messages);
+
+      if (insertOnlyMergeScan != null && !files.isEmpty()) {
+        commitInsertOnlyMerge(files, summary);
+        return;
+      }
+
       AppendFiles append = table.newAppend();
 
       int numFiles = 0;
-      for (DataFile file : files(messages)) {
+      for (DataFile file : files) {
         numFiles += 1;
         append.appendFile(file);
       }
 
       commitOperation(
           append, String.format(Locale.ROOT, "append with %d new data files", numFiles), summary);
+    }
+
+    // appends can't detect conflicts, so use an overwrite that only adds files (i.e. an append in
+    // the snapshot history) and fail if files that may contain matching rows were added since the
+    // target was read; concurrent deletes can't produce duplicates and don't need to be checked
+    private void commitInsertOnlyMerge(DataFileSet files, WriteSummary summary) {
+      OverwriteFiles overwriteFiles = table.newOverwrite();
+      files.forEach(overwriteFiles::addFile);
+
+      Long scanSnapshotId = insertOnlyMergeScan.snapshotId();
+      if (scanSnapshotId != null) {
+        overwriteFiles.validateFromSnapshot(scanSnapshotId);
+      }
+
+      Expression conflictDetectionFilter = insertOnlyMergeScan.filter();
+      overwriteFiles.conflictDetectionFilter(conflictDetectionFilter);
+      overwriteFiles.validateNoConflictingData();
+
+      String commitMsg =
+          String.format(
+              Locale.ROOT,
+              "insert-only merge with %d new data files, scanSnapshotId: %d, conflictDetectionFilter: %s",
+              files.size(),
+              scanSnapshotId,
+              conflictDetectionFilter);
+      commitOperation(overwriteFiles, commitMsg, summary);
     }
   }
 

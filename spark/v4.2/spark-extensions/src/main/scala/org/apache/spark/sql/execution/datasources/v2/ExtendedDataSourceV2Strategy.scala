@@ -21,6 +21,7 @@ package org.apache.spark.sql.execution.datasources.v2
 import org.apache.iceberg.spark.Spark3Util
 import org.apache.iceberg.spark.SparkCatalog
 import org.apache.iceberg.spark.SparkSessionCatalog
+import org.apache.iceberg.spark.source.SparkInsertOnlyMergeUtil
 import org.apache.spark.sql.SparkSession
 import org.apache.spark.sql.catalyst.analysis.IcebergAnalysisException
 import org.apache.spark.sql.catalyst.analysis.ResolvedIdentifier
@@ -34,6 +35,7 @@ import org.apache.spark.sql.catalyst.plans.logical.DropBranch
 import org.apache.spark.sql.catalyst.plans.logical.DropIdentifierFields
 import org.apache.spark.sql.catalyst.plans.logical.DropPartitionField
 import org.apache.spark.sql.catalyst.plans.logical.DropTag
+import org.apache.spark.sql.catalyst.plans.logical.InsertOnlyMerge
 import org.apache.spark.sql.catalyst.plans.logical.LogicalPlan
 import org.apache.spark.sql.catalyst.plans.logical.OrderAwareCoalesce
 import org.apache.spark.sql.catalyst.plans.logical.RenameTable
@@ -117,6 +119,17 @@ case class ExtendedDataSourceV2Strategy(spark: SparkSession) extends Strategy wi
           distributionMode,
           ordering) =>
       SetWriteDistributionAndOrderingExec(catalog, ident, distributionMode, ordering) :: Nil
+
+    // Spark plans MERGE with only NOT MATCHED clauses as an append that isn't aware of the target scan
+    // pass the scan to the write for conflict detection and let Spark plan the node
+    // there may be no scan if the optimizer removes it as the command doesn't depend on the target
+    case InsertOnlyMerge(target: DataSourceV2Relation, query, Some(write), _) =>
+      query.foreach {
+        case r: DataSourceV2ScanRelation if r.relation.output.exists(target.outputSet.contains) =>
+          SparkInsertOnlyMergeUtil.configureConflictDetection(write, r.scan)
+        case _ =>
+      }
+      Nil
 
     case OrderAwareCoalesce(numPartitions, coalescer, child) =>
       OrderAwareCoalesceExec(numPartitions, coalescer, planLater(child)) :: Nil

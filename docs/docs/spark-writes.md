@@ -111,6 +111,13 @@ Spark 3.5 added support for `WHEN NOT MATCHED BY SOURCE ... THEN ...` to update 
 WHEN NOT MATCHED BY SOURCE THEN UPDATE SET status = 'invalid'
 ```
 
+#### Concurrent writes
+
+By default (`write.merge.isolation-level=serializable`), `MERGE INTO` fails if another commit adds data that may match the `ON` condition while the command is running. To let jobs that write to different partitions run concurrently, add a filter on the target partition to the `ON` condition, such as `t.day = '2026-01-01'`. With `snapshot` isolation, concurrently added data is not checked and may result in duplicate rows.
+
+!!! info
+    Commands that only have `WHEN NOT MATCHED` clauses are checked in Spark 4.2 and higher and require [Iceberg SQL extensions](spark-configuration.md#sql-extensions).
+
 #### Snapshot summary
 
 After a `MERGE INTO` commit, the [snapshot summary](../../spec.md#optional-snapshot-summary-fields) may include the following fields. Each value is the string form of a non-negative count. A field is omitted when the value is unknown (e.g., not reported by Spark).
