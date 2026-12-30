@@ -59,6 +59,7 @@ import org.apache.iceberg.relocated.com.google.common.base.Splitter;
 import org.apache.iceberg.relocated.com.google.common.collect.ImmutableList;
 import org.apache.iceberg.relocated.com.google.common.collect.ImmutableMap;
 import org.apache.iceberg.relocated.com.google.common.collect.ImmutableSet;
+import org.apache.iceberg.relocated.com.google.common.collect.Iterables;
 import org.apache.iceberg.relocated.com.google.common.collect.Lists;
 import org.apache.iceberg.relocated.com.google.common.collect.Maps;
 import org.apache.iceberg.relocated.com.google.common.collect.Sets;
@@ -73,6 +74,7 @@ import org.apache.iceberg.util.PropertyUtil;
 import org.apache.iceberg.view.UpdateViewProperties;
 import org.apache.iceberg.view.ViewBuilder;
 import org.apache.iceberg.view.ViewProperties;
+import org.apache.spark.sql.RuntimeConfig;
 import org.apache.spark.sql.SparkSession;
 import org.apache.spark.sql.catalyst.analysis.NamespaceAlreadyExistsException;
 import org.apache.spark.sql.catalyst.analysis.NoSuchNamespaceException;
@@ -368,6 +370,7 @@ public class SparkCatalog extends BaseCatalog implements SparkSupportsLoadContex
               .withLocation(tableInfo.properties().get("location"))
               .withProperties(Spark3Util.rebuildCreateProperties(tableInfo.properties()))
               .replaceTransaction();
+      validateReplace(ident, transaction.table());
       return new StagedSparkTable(transaction);
     } catch (org.apache.iceberg.exceptions.NoSuchTableException e) {
       throw new NoSuchTableException(ident);
@@ -384,7 +387,21 @@ public class SparkCatalog extends BaseCatalog implements SparkSupportsLoadContex
             .withLocation(tableInfo.properties().get("location"))
             .withProperties(Spark3Util.rebuildCreateProperties(tableInfo.properties()))
             .createOrReplaceTransaction();
+    validateReplace(ident, transaction.table());
     return new StagedSparkTable(transaction);
+  }
+
+  // replacing a table clears main, which can't be staged using a WAP ID or isolated in a WAP branch
+  private static void validateReplace(Identifier ident, org.apache.iceberg.Table table) {
+    RuntimeConfig conf = SparkSession.active().conf();
+    boolean wapSet =
+        conf.contains(SparkSQLProperties.WAP_ID) || conf.contains(SparkSQLProperties.WAP_BRANCH);
+    ValidationException.check(
+        !wapSet || !SparkTableUtil.wapEnabled(table) || Iterables.isEmpty(table.snapshots()),
+        "Cannot replace table %s using write-audit-publish: unset %s and %s to replace it directly",
+        ident,
+        SparkSQLProperties.WAP_ID,
+        SparkSQLProperties.WAP_BRANCH);
   }
 
   @Override

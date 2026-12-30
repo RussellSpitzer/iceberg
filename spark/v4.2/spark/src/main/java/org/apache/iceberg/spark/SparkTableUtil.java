@@ -828,7 +828,7 @@ public class SparkTableUtil {
     return wapBranch;
   }
 
-  private static boolean wapEnabled(Table table) {
+  static boolean wapEnabled(Table table) {
     return PropertyUtil.propertyAsBoolean(
         table.properties(),
         TableProperties.WRITE_AUDIT_PUBLISH_ENABLED,

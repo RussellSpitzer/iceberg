@@ -22,18 +22,26 @@ import static org.apache.spark.sql.functions.col;
 import static org.apache.spark.sql.functions.lit;
 import static org.apache.spark.sql.functions.when;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.apache.iceberg.PartitionSpec;
 import org.apache.iceberg.Schema;
+import org.apache.iceberg.Snapshot;
 import org.apache.iceberg.Table;
+import org.apache.iceberg.TableProperties;
+import org.apache.iceberg.exceptions.ValidationException;
+import org.apache.iceberg.relocated.com.google.common.collect.ImmutableMap;
 import org.apache.iceberg.spark.CatalogTestBase;
 import org.apache.iceberg.spark.SparkCatalogConfig;
+import org.apache.iceberg.spark.SparkSQLProperties;
 import org.apache.iceberg.types.Types;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.Parameter;
 import org.junit.jupiter.params.ParameterizedClass;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @ParameterizedClass(
     name = "catalogName = {0}, implementation = {1}, config = {2}, sourceName = {3}")
@@ -445,5 +453,51 @@ public class TestCreateTableAsSelect extends CatalogTestBase {
         sql("SELECT * FROM %s ORDER BY id", tableName));
 
     assertThat(rtasTable.snapshots()).as("Table should have expected snapshots").hasSize(2);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {SparkSQLProperties.WAP_ID, SparkSQLProperties.WAP_BRANCH})
+  public void testRTASWithWapSet(String wapConf) {
+    checkReplaceRejectedWithWapSet("REPLACE TABLE", wapConf);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {SparkSQLProperties.WAP_ID, SparkSQLProperties.WAP_BRANCH})
+  public void testCreateOrReplaceExistingTableWithWapSet(String wapConf) {
+    checkReplaceRejectedWithWapSet("CREATE OR REPLACE TABLE", wapConf);
+  }
+
+  @Test
+  public void testCreateOrReplaceNewTableWithWapSet() {
+    withSQLConf(
+        ImmutableMap.of(SparkSQLProperties.WAP_ID, "wap"),
+        () ->
+            sql(
+                "CREATE OR REPLACE TABLE %s USING iceberg TBLPROPERTIES ('%s'='true') AS SELECT * FROM %s",
+                tableName, TableProperties.WRITE_AUDIT_PUBLISH_ENABLED, sourceName));
+
+    Table table = validationCatalog.loadTable(tableIdent);
+    assertThat(table.currentSnapshot()).as("Should not publish the staged snapshot").isNull();
+    assertThat(table.snapshots()).as("Should stage the new data").hasSize(1);
+  }
+
+  private void checkReplaceRejectedWithWapSet(String command, String wapConf) {
+    sql(
+        "CREATE TABLE %s USING iceberg TBLPROPERTIES ('%s'='true') AS SELECT * FROM %s",
+        tableName, TableProperties.WRITE_AUDIT_PUBLISH_ENABLED, sourceName);
+    Snapshot current = validationCatalog.loadTable(tableIdent).currentSnapshot();
+
+    withSQLConf(
+        ImmutableMap.of(wapConf, "wap"),
+        () ->
+            assertThatThrownBy(
+                    () -> sql("%s %s USING iceberg AS SELECT 1 AS other", command, tableName))
+                .isInstanceOf(ValidationException.class)
+                .hasMessageStartingWith("Cannot replace table")
+                .hasMessageContaining(wapConf));
+
+    Table table = validationCatalog.loadTable(tableIdent);
+    assertThat(table.currentSnapshot()).as("Should not change main").isEqualTo(current);
+    assertThat(table.snapshots()).as("Should not add snapshots").hasSize(1);
   }
 }
